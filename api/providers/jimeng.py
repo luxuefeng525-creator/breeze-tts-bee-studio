@@ -46,8 +46,12 @@ class JimengProvider(BaseProvider):
             "ratio": "16:9",
             "resolution": req.resolution,
         }
-        if req.image_url:
-            payload["content"].insert(0, {"type": "image_url", "image_url": {"url": req.image_url}})
+        refs = list(req.image_urls or [])
+        if not refs and req.image_url:
+            refs = [req.image_url]
+        if refs:
+            for url in reversed(refs):
+                payload["content"].insert(0, {"type": "image_url", "image_url": {"url": url}})
             payload["model"] = "seedance-2.5-i2v-720p" if req.resolution == "720p" else "seedance-2.5-i2v-1080p"
         try:
             resp = requests.post(

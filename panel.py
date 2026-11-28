@@ -2805,8 +2805,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/refs/upload":
             fields, files = parse_multipart(body, ctype)
             rid = str(fields.get("role_id") or "").strip()
+            aid = str(fields.get("asset_id") or "").strip()
+            look_id = str(fields.get("look_id") or "").strip()
             consent = str(fields.get("consent") or "").strip().lower()
-            if not re.fullmatch(r"r_[A-Za-z0-9_-]{1,40}", rid):
+            if look_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", look_id):
+                self._err("look_id 不合法", 400)
+                return
+            role_id_ok = re.fullmatch(r"r_[A-Za-z0-9_-]{1,40}", rid)
+            if aid:
+                # 场景/道具参考图：文件按 asset_id 落盘，资产元数据由 router 写 assets.json
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", aid):
+                    self._err("asset_id 不合法", 400)
+                    return
+            # 造型图落盘路径仍要拼 role_id：只要用到就必须校验。
+            # 否则同时传合法 asset_id 就能跳过 role_id 校验，用 ../ 写到 REFS 之外。
+            if (look_id or not aid) and not role_id_ok:
                 self._err("role_id 不合法", 400)
                 return
             # 法务边界：没有明确授权不落盘。前端勾选框不是装饰，
@@ -2825,6 +2838,58 @@ class Handler(BaseHTTPRequestHandler):
             ext = _sniff_image_ext(data)
             if not ext:
                 self._err("只接受 PNG / JPEG / WebP 图片", 400)
+                return
+            if look_id:
+                import hashlib
+                digest = hashlib.sha1(data).hexdigest()[:16]
+                folder = (REFS / "characters" / rid / "looks" / look_id).resolve()
+                # 双保险：正则之外再确认落盘目录在 REFS 内，挡住任何拼接绕过
+                if REFS.resolve() not in folder.parents:
+                    self._err("落盘路径不合法", 400)
+                    return
+                folder.mkdir(parents=True, exist_ok=True)
+                for old in folder.iterdir():
+                    if old.is_file():
+                        try:
+                            old.unlink()
+                        except OSError:
+                            pass
+                fname = f"{digest}.{ext}"
+                (folder / fname).write_bytes(data)
+                ref_url = f"/api/refs/characters/{rid}/looks/{look_id}/{fname}"
+
+                def _apply_look(items, _rid=rid, _lid=look_id, _url=ref_url):
+                    for r in items:
+                        if r.get("id") != _rid:
+                            continue
+                        for lk in (r.get("looks") or []):
+                            if lk.get("id") == _lid:
+                                lk["ref_image"] = _url
+                                lk["ref_consent_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                                lk["ref_consent_ver"] = "v1"
+                                return {"found": lk}
+                    return {"found": None}
+
+                res = _update_json("roles.json", _apply_look)
+                if not res.get("found"):
+                    self._err("造型不存在，请先保存造型", 404)
+                    return
+                self._json({"ok": True, "ref_image": ref_url})
+                return
+            if aid:
+                import hashlib
+                digest = hashlib.sha1(data).hexdigest()[:16]
+                folder = REFS / "scenes" / aid
+                folder.mkdir(parents=True, exist_ok=True)
+                for old in folder.iterdir():
+                    if old.is_file():
+                        try:
+                            old.unlink()
+                        except OSError:
+                            pass
+                fname = f"{digest}.{ext}"
+                (folder / fname).write_bytes(data)
+                self._json({"ok": True, "ref_image": f"/api/refs/scenes/{aid}/{fname}"})
                 return
             role = next((r for r in _load("roles.json") if r.get("id") == rid), None)
             if not role:
@@ -3661,6 +3726,14 @@ class Handler(BaseHTTPRequestHandler):
         if _script_handle(self, "PUT", path, body, ""):
             return
 
+        # Bee Studio PUT 路由（场景/道具资产更新）
+        try:
+            from api.router import handle as _bee_handle
+            if _bee_handle(self, "PUT", path, body, self.headers.get("Content-Type", "")):
+                return
+        except Exception:
+            pass
+
         try:
             d = json.loads(body or b"{}")
         except Exception:
@@ -3739,6 +3812,35 @@ class Handler(BaseHTTPRequestHandler):
                                 r["speed"] = min(2.0, max(0.5, float(d["speed"])))
                             except (TypeError, ValueError):
                                 pass
+                        # REQ-20261129-02 切片 8：角色造型版本（同角色不同服装/年龄）
+                        if "looks" in d:
+                            raw = d.get("looks")
+                            if not isinstance(raw, list):
+                                raise _ValidationError("looks 必须是数组")
+                            looks, default_seen = [], False
+                            for i, lk in enumerate(raw):
+                                if not isinstance(lk, dict):
+                                    continue
+                                lid = str(lk.get("id") or f"look_{i + 1}")
+                                if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", lid):
+                                    raise _ValidationError("look id 不合法")
+                                ref = str(lk.get("ref_image") or "").strip()
+                                if ref and not ref.startswith(
+                                        f"/api/refs/characters/{_rid}/looks/"):
+                                    raise _ValidationError("造型参考图必须走 /api/refs/upload")
+                                is_def = bool(lk.get("is_default")) and not default_seen
+                                if is_def:
+                                    default_seen = True
+                                looks.append({
+                                    "id": lid,
+                                    "name": str(lk.get("name") or "").strip() or f"造型 {i + 1}",
+                                    "description": str(lk.get("description") or "").strip(),
+                                    "ref_image": ref,
+                                    "is_default": is_def,
+                                })
+                            if looks and not default_seen:
+                                looks[0]["is_default"] = True
+                            r["looks"] = looks
                         return {"found": r}
                 return {"found": None}
 

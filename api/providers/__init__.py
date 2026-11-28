@@ -13,7 +13,13 @@ import time
 class GenRequest:
     """生成请求（所有字段可选，provider 按需取用）。"""
     prompt: str = ""
-    image_url: str = ""          # I2V 参考图；空则走 T2V
+    # 统一负面词：项目级传入，本地 ComfyUI 用它替换内置负面词；
+    # 云端 provider 若不支持就忽略（界面需标注只在本地生效）。
+    negative: str = ""
+    image_url: str = ""          # I2V 首帧/单参考图；空则走 T2V
+    # 多参考图：云端 provider 支持多图时透传（Vidu/即梦）；不支持的只取 image_url/首张。
+    # 本地 ComfyUI 仍只用 image_url，避免显存超限。
+    image_urls: list[str] = field(default_factory=list)
     duration: float = 5.0        # 输出秒数
     resolution: str = "720p"     # 720p / 1080p
     seed: Optional[int] = None

@@ -49,8 +49,10 @@ class WanxProvider(BaseProvider):
                 "duration": int(req.duration),
             },
         }
-        if req.image_url:
-            payload["input"]["image"] = req.image_url
+        # 本家只吃单图：优先首帧，其次多参考图的第一张
+        first_img = req.image_url or ((req.image_urls or [""])[0])
+        if first_img:
+            payload["input"]["image"] = first_img
         try:
             resp = requests.post(WANX_ENDPOINT_T2V,
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json",

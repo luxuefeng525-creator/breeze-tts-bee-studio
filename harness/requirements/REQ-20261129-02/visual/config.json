@@ -1,0 +1,19 @@
+{
+  "pages": [
+    {
+      "name": "home",
+      "path": "/bee-studio.html",
+      "states": ["default"],
+      "expect": [],
+      "emptyAllowed": []
+    }
+  ],
+  "viewports": [
+    { "name": "desktop", "width": 1440, "height": 900 },
+    { "name": "tablet", "width": 768, "height": 1024 },
+    { "name": "mobile", "width": 375, "height": 812 }
+  ],
+  "capture": {
+    "command": "chrome --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=<w>,<h> --virtual-time-budget=10000 --screenshot=visual/shot/home-default-<w>x<h>.png http://127.0.0.1:7861/bee-studio.html"
+  }
+}

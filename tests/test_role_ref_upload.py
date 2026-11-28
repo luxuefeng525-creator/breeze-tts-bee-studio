@@ -172,6 +172,20 @@ def test_refs_path_traversal_is_blocked(base_url):
     assert code in (400, 404)
 
 
+def test_look_upload_with_asset_id_still_validates_role_id(base_url):
+    """合法 asset_id 不能成为跳过 role_id 校验的旁路：../ 必须 400 且不落盘。"""
+    body, ctype = _multipart(
+        {"asset_id": "scene_ok", "role_id": "../../evil", "look_id": "look_x",
+         "consent": "true"},
+        {"file": ("face.png", PNG_1PX)})
+    req = urllib.request.Request(
+        base_url + "/api/refs/upload", data=body, method="POST",
+        headers={"Content-Type": ctype})
+    code, raw, _ = _http(req)
+    assert code == 400, raw
+    assert not (P.REFS.parent / "evil").exists()
+
+
 # ---- 本地出片：/api/refs/... → file: 绝对路径（router._ref_image_local） ----
 
 def _mk_local_role(tmp_path, monkeypatch, ref_image=None, make_file=False):

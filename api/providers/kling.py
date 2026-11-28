@@ -37,11 +37,13 @@ class KlingProvider(BaseProvider):
         return h
 
     def generate(self, req: GenRequest) -> GenResult:
-        endpoint = KLING_ENDPOINT_I2V if req.image_url else KLING_ENDPOINT_T2V
+        # 本家只吃单图：优先首帧，其次多参考图的第一张
+        first_img = req.image_url or ((req.image_urls or [""])[0])
+        endpoint = KLING_ENDPOINT_I2V if first_img else KLING_ENDPOINT_T2V
         payload = {
             "model_name": "kling-v1-6",
             "prompt": req.prompt,
-            "image": req.image_url,
+            "image": first_img,
             "mode": "std",          # std 即 standard
             "duration": int(req.duration) if req.duration in (5, 10) else 5,
             "aspect_ratio": "16:9",

@@ -1,0 +1,191 @@
+# REQ-20261129-02 收口证据
+时间：2026-11-29 04:53:24
+
+## 旧项目场次迁移 GET /api/bee/scenes/proj-1795774190
+{
+  "project_id": "proj-1795774190",
+  "scenes": [
+    {
+      "id": "sc-1795774190-mx0tpfnw",
+      "no": 1,
+      "location": "",
+      "time_of_day": "",
+      "interior": null,
+      "summary": "默认场次",
+      "assetId": null
+    }
+  ]
+}
+
+## 旧项目镜头 GET /api/bee/script/proj-1795774190
+shots_count=10
+first_shot_scene_id=sc-1795774190-mx0tpfnw
+second_shot_scene_id=sc-1795774190-mx0tpfnw
+
+## 资产库 GET /api/bee/assets/proj-1795774190
+{
+  "project_id": "proj-1795774190",
+  "assets": []
+}
+
+## Python 语法 py_compile
+py_compile_exit=0
+
+## 前端内联 JS 语法 node vm.Script
+OK   inline script #1 (217081 chars)
+js_check_exit=0
+
+## 全量回归 pytest -q（2026-11-29 04:57:56）
+........................................................................ [ 10%]
+........................................................................ [ 20%]
+........................................................................ [ 30%]
+........................................................................ [ 41%]
+........................................................................ [ 51%]
+........................................................................ [ 61%]
+........................................................................ [ 72%]
+........................................................................ [ 82%]
+........................................................................ [ 92%]
+.................................................                        [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  F:\TTS2\breeze-tts\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+697 passed, 32 deselected, 1 warning in 271.75s (0:04:31)
+
+## 本需求相关契约与安全回归
+...........................................................              [100%]
+59 passed in 1.97s
+
+## 面板服务新前端校验
+HTTP=200 role_refs=True look_mismatch=True shot_count_hint=True
+
+## AC-01 多场次剧本真实导入（7 场 7 镜）
+{
+  "ok": true,
+  "pid": "proj-1795900762677",
+  "name": "《雨夜的抉择》",
+  "title": "《雨夜的抉择》",
+  "sceneCount": 7,
+  "shotCount": 7,
+  "scenes": [
+    {
+      "id": "sc-s_3d04f24519-1",
+      "no": 1,
+      "location": "压抑的开场",
+      "summary": "压抑的开场"
+    },
+    {
+      "id": "sc-s_3d04f24519-2",
+      "no": 2,
+      "location": "情绪爆发",
+      "summary": "情绪爆发"
+    },
+    {
+      "id": "sc-s_3d04f24519-3",
+      "no": 3,
+      "location": "瞬间崩溃",
+      "summary": "瞬间崩溃"
+    },
+    {
+      "id": "sc-s_3d04f24519-4",
+      "no": 4,
+      "location": "极致的平静",
+      "summary": "极致的平静"
+    },
+    {
+      "id": "sc-s_3d04f24519-5",
+      "no": 5,
+      "location": "字字千钧",
+      "summary": "字字千钧"
+    },
+    {
+      "id": "sc-s_3d04f24519-6",
+      "no": 6,
+      "location": "悬念反转",
+      "summary": "悬念反转"
+    },
+    {
+      "id": "sc-s_3d04f24519-7",
+      "no": 7,
+      "location": "绝望收尾",
+      "summary": "绝望收尾"
+    }
+  ],
+  "shots": [
+    {
+      "num": 1,
+      "sceneId": "sc-s_3d04f24519-1",
+      "title": "压抑的开场"
+    },
+    {
+      "num": 2,
+      "sceneId": "sc-s_3d04f24519-2",
+      "title": "情绪爆发"
+    },
+    {
+      "num": 3,
+      "sceneId": "sc-s_3d04f24519-3",
+      "title": "瞬间崩溃"
+    },
+    {
+      "num": 4,
+      "sceneId": "sc-s_3d04f24519-4",
+      "title": "极致的平静"
+    },
+    {
+      "num": 5,
+      "sceneId": "sc-s_3d04f24519-5",
+      "title": "字字千钧"
+    },
+    {
+      "num": 6,
+      "sceneId": "sc-s_3d04f24519-6",
+      "title": "悬念反转"
+    },
+    {
+      "num": 7,
+      "sceneId": "sc-s_3d04f24519-7",
+      "title": "绝望收尾"
+    }
+  ],
+  "distinctShotScenes": 7,
+  "sceneNodesInDom": 7,
+  "sceneCountLabels": [
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜"
+  ]
+}
+SAVED F:\TTS2\breeze-tts\harness\requirements\REQ-20261129-02\visual\ac01-import-7-scenes-1440x900.png
+
+## AC-01 测试数据清理（导入项目 proj-1795900762677）
+scripts_deleted=0 scenes_deleted=1 scripts_left=0 scenes_left=0 assets={}
+
+## 全量回归 pytest -q（AC-01 修复后，2026-11-29 05:25:23）
+........................................................................ [ 10%]
+........................................................................ [ 20%]
+........................................................................ [ 30%]
+........................................................................ [ 41%]
+........................................................................ [ 51%]
+........................................................................ [ 61%]
+........................................................................ [ 72%]
+........................................................................ [ 82%]
+........................................................................ [ 92%]
+..................................................                       [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  F:\TTS2\breeze-tts\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+698 passed, 32 deselected, 1 warning in 204.50s (0:03:24)
+
+## 本需求相关契约与安全回归（含 AC-01 导入映射）
+............................................................             [100%]
+60 passed in 1.56s

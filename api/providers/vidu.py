@@ -49,8 +49,11 @@ class ViduProvider(BaseProvider):
             "duration": int(req.duration) if req.duration in (1, 5, 10, 16) else 5,
             "aspect_ratio": "16:9",
         }
-        if req.image_url:
-            payload["reference_images"] = [req.image_url]
+        refs = list(req.image_urls or [])
+        if not refs and req.image_url:
+            refs = [req.image_url]
+        if refs:
+            payload["reference_images"] = refs
         try:
             resp = requests.post(VIDU_ENDPOINT_T2V,
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},

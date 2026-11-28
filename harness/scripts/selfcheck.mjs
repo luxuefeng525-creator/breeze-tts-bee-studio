@@ -1405,6 +1405,34 @@ group('dashboard 门禁口径');
   }
 }
 
+/* ========== 组 10.5：需求回归契约（把 03-review 的「可机检」落到真检查） ========== */
+// REQ-20261129-02 收口时补的永久护栏：参考图上传路径安全、场景删除影响面、
+// 造型跨镜连续性、云端多图透传。任何一项回退都直接阻断。
+group('需求回归契约');
+{
+  const name = 'REQ-20261129-02 回归契约';
+  const tests = [
+    'tests/test_role_ref_upload.py::test_look_upload_with_asset_id_still_validates_role_id',
+    'tests/test_scene_assets_contract.py',
+    'tests/test_props_contract.py',
+    'tests/test_generation_assets_audio_contract.py',
+    'tests/test_ui_shell_contract.py',
+  ];
+  const missing = ROOT ? tests.filter(t => !fs.existsSync(path.join(ROOT, t.split('::')[0]))) : tests;
+  if (!ROOT || missing.length) {
+    info(name, '测试文件缺失，跳过：' + missing.join('、'));
+  } else {
+    const venvPy = path.join(ROOT, '.venv', 'Scripts', 'python.exe');
+    const py = fs.existsSync(venvPy) ? venvPy : 'python';
+    const r = spawnSync(py, ['-m', 'pytest', '-q', ...tests], {
+      cwd: ROOT, encoding: 'utf8', timeout: 120000,
+    });
+    const tail = ((r.stdout || '') + (r.stderr || '')).trim().split(/\r?\n/).slice(-2).join(' ').trim();
+    if (r.status === 0) ok(name, tail || '契约测试通过');
+    else block(name, tail || 'pytest 未通过');
+  }
+}
+
 /* ========== 组 11：审查项是否落成检查（自我进化的入口） ========== */
 // 踩过的坑必须变成永久检查，否则下次同类问题还会漏。
 // 在**提交时**就扫最新需求包的审查记录，比等到 G3 早得多。

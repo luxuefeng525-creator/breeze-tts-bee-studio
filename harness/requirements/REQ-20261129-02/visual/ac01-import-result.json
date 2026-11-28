@@ -1,0 +1,101 @@
+{
+  "ok": true,
+  "pid": "proj-1795900762677",
+  "name": "《雨夜的抉择》",
+  "title": "《雨夜的抉择》",
+  "sceneCount": 7,
+  "shotCount": 7,
+  "scenes": [
+    {
+      "id": "sc-s_3d04f24519-1",
+      "no": 1,
+      "location": "压抑的开场",
+      "summary": "压抑的开场"
+    },
+    {
+      "id": "sc-s_3d04f24519-2",
+      "no": 2,
+      "location": "情绪爆发",
+      "summary": "情绪爆发"
+    },
+    {
+      "id": "sc-s_3d04f24519-3",
+      "no": 3,
+      "location": "瞬间崩溃",
+      "summary": "瞬间崩溃"
+    },
+    {
+      "id": "sc-s_3d04f24519-4",
+      "no": 4,
+      "location": "极致的平静",
+      "summary": "极致的平静"
+    },
+    {
+      "id": "sc-s_3d04f24519-5",
+      "no": 5,
+      "location": "字字千钧",
+      "summary": "字字千钧"
+    },
+    {
+      "id": "sc-s_3d04f24519-6",
+      "no": 6,
+      "location": "悬念反转",
+      "summary": "悬念反转"
+    },
+    {
+      "id": "sc-s_3d04f24519-7",
+      "no": 7,
+      "location": "绝望收尾",
+      "summary": "绝望收尾"
+    }
+  ],
+  "shots": [
+    {
+      "num": 1,
+      "sceneId": "sc-s_3d04f24519-1",
+      "title": "压抑的开场"
+    },
+    {
+      "num": 2,
+      "sceneId": "sc-s_3d04f24519-2",
+      "title": "情绪爆发"
+    },
+    {
+      "num": 3,
+      "sceneId": "sc-s_3d04f24519-3",
+      "title": "瞬间崩溃"
+    },
+    {
+      "num": 4,
+      "sceneId": "sc-s_3d04f24519-4",
+      "title": "极致的平静"
+    },
+    {
+      "num": 5,
+      "sceneId": "sc-s_3d04f24519-5",
+      "title": "字字千钧"
+    },
+    {
+      "num": 6,
+      "sceneId": "sc-s_3d04f24519-6",
+      "title": "悬念反转"
+    },
+    {
+      "num": 7,
+      "sceneId": "sc-s_3d04f24519-7",
+      "title": "绝望收尾"
+    }
+  ],
+  "distinctShotScenes": 7,
+  "sceneNodesInDom": 7,
+  "sceneCountLabels": [
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜",
+    "1 镜"
+  ]
+}
+SAVED F:\TTS2\breeze-tts\harness\requirements\REQ-20261129-02\visual\ac01-import-7-scenes-1440x900.png

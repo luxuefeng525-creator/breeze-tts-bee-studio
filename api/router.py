@@ -56,6 +56,16 @@ def _db_init() -> None:
           updated_at TEXT,
           poll_count INTEGER DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS ab_metrics (
+          project_id TEXT NOT NULL,
+          version TEXT NOT NULL,
+          day TEXT NOT NULL,
+          completion_3s REAL DEFAULT 0,
+          favorite_rate REAL DEFAULT 0,
+          views INTEGER DEFAULT 0,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (project_id, version, day)
+        );
         CREATE TABLE IF NOT EXISTS export_jobs (
           job_id TEXT PRIMARY KEY,
           project_id TEXT,
@@ -76,6 +86,11 @@ def _db_init() -> None:
           prompt TEXT,
           llm_backend TEXT,
           created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS scenes (
+          project_id TEXT PRIMARY KEY,
+          scenes_json TEXT,
+          updated_at TEXT
         );
         """)
         # 迁移：POST /api/bee/script/{pid}/shots 要写 updated_at，但早期建的表没有这一列，
@@ -186,6 +201,21 @@ def _role_by_id(role_id: str) -> dict | None:
     except Exception:
         return None
     return next((r for r in roles if r.get("id") == role_id), None)
+
+
+def _apply_role_look(role: dict | None, look_id: str) -> dict | None:
+    """造型版本优先：look 有参考图就用它，否则回落到角色默认定妆图。"""
+    if not role or not look_id:
+        return role
+    for lk in (role.get("looks") or []):
+        if isinstance(lk, dict) and lk.get("id") == look_id:
+            ref = str(lk.get("ref_image") or "").strip()
+            if ref:
+                return {**role, "ref_image": ref,
+                        "ref_consent_at": lk.get("ref_consent_at") or role.get("ref_consent_at"),
+                        "ref_consent_ver": lk.get("ref_consent_ver") or role.get("ref_consent_ver")}
+            break
+    return role
 
 
 def _ref_image_for_cloud(role: dict) -> str:
@@ -424,6 +454,203 @@ def _script_write(project_id: str, title: str, genre: str, shots_json: str,
         conn.commit()
 
 
+def _shots_count(raw) -> int:
+    """列表页用的镜头数：兼容 shots_json 是数组或 {"shots": [...]} 两种存量格式。"""
+    try:
+        data = json.loads(raw or "[]")
+    except Exception:
+        return 0
+    if isinstance(data, dict):
+        data = data.get("shots") or []
+    return len(data) if isinstance(data, list) else 0
+
+
+def _captions_text(shots: list, fmt: str = "srt") -> str:
+    """把逐镜屏幕大字转成 SRT / VTT。时间取 start_sec/end_sec，缺省按 duration 累加。"""
+    def srt_time(sec: float) -> str:
+        ms = int(round(max(0.0, sec) * 1000))
+        hh, ms = divmod(ms, 3600000)
+        mm, ms = divmod(ms, 60000)
+        ss, ms = divmod(ms, 1000)
+        return f"{hh:02d}:{mm:02d}:{ss:02d},{ms:03d}"
+
+    lines, t = [], 0.0
+    for sh in shots:
+        # R-05：隐藏/砍掉的镜头不入片，字幕时间轴也不能给它留时长
+        if sh.get("hidden"):
+            continue
+        dur = float(sh.get("duration_sec") or 5)
+        start = sh.get("start_sec")
+        end = sh.get("end_sec")
+        start = float(start) if start is not None else t
+        end = float(end) if end is not None else start + dur
+        t = end
+        text = str(sh.get("caption") or "").strip()
+        if not text:
+            continue
+        if fmt == "vtt":
+            lines.append(f"{srt_time(start).replace(',', '.')} --> {srt_time(end).replace(',', '.')}")
+        else:
+            lines.append(f"{srt_time(start)} --> {srt_time(end)}")
+        lines.append(text)
+        lines.append("")
+    if fmt == "vtt":
+        return "WEBVTT\n\n" + "\n".join(lines)
+    return "\n".join(lines)
+
+
+def _scenes_from_conn(conn, project_id: str) -> list:
+    """在已有连接里读场次，避免 _script_read 持锁时再抢 _db_lock 造成死锁。"""
+    try:
+        row = conn.execute("SELECT scenes_json FROM scenes WHERE project_id=?", (project_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return []
+    if not row:
+        return []
+    try:
+        data = json.loads(row[0] or "[]")
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _norm_scenes(raw: list) -> list:
+    """场次字段收敛：只保留 UI 真正要用的键，避免前端乱塞。"""
+    out = []
+    for i, s in enumerate(raw):
+        if not isinstance(s, dict):
+            continue
+        interior = s.get("interior")
+        asset_id = s.get("assetId") or s.get("asset_id")
+        # 场次号可能是脏数据（"第三场"、空串）：整批 500 会让所有场次都存不进去，
+        # 这里回落成序号，保证其余字段照常落库。
+        try:
+            no = int(s.get("no") or i + 1)
+        except (TypeError, ValueError):
+            no = i + 1
+        out.append({
+            "id": str(s.get("id") or f"sc-{i + 1}"),
+            "no": no,
+            "location": str(s.get("location") or ""),
+            "time_of_day": str(s.get("time_of_day") or ""),
+            "interior": interior if isinstance(interior, bool) else None,
+            "summary": str(s.get("summary") or ""),
+            # 场次绑定的场景资产；删资产时会被清空
+            "assetId": str(asset_id) if asset_id else None,
+        })
+    return out
+
+
+def _scenes_read(project_id: str) -> list:
+    _db_init()
+    with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
+        return _scenes_from_conn(conn, project_id)
+
+
+def _scenes_write(project_id: str, scenes: list) -> int:
+    _db_init()
+    clean = _norm_scenes(scenes)
+    now = datetime.datetime.now().isoformat()
+    with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
+        conn.execute("""
+            INSERT INTO scenes(project_id,scenes_json,updated_at) VALUES(?,?,?)
+            ON CONFLICT(project_id) DO UPDATE SET
+              scenes_json=excluded.scenes_json, updated_at=excluded.updated_at
+        """, (project_id, json.dumps(clean, ensure_ascii=False), now))
+        conn.commit()
+    return len(clean)
+
+
+# ------------------------------------------------------------------
+# 场景/道具/群演资产（REQ-20261129-02）
+# 角色继续用 roles.json；这三类走 data/assets.json，按 project_id 分组。
+# ------------------------------------------------------------------
+_ASSETS_PATH = _ROOT / "data" / "assets.json"
+_ASSETS_LOCK = threading.Lock()
+
+
+def _assets_read_all() -> dict:
+    if not _ASSETS_PATH.is_file():
+        return {}
+    try:
+        data = json.loads(_ASSETS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _assets_write_all(data: dict) -> None:
+    _ASSETS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _ASSETS_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(_ASSETS_PATH)
+
+
+def _norm_asset(raw: dict, project_id: str, fallback_type: str = "") -> dict:
+    typ = str(raw.get("type") or fallback_type or "scene").strip().lower()
+    if typ not in ("scene", "prop", "extra"):
+        typ = "scene"
+    aid = str(raw.get("id") or "").strip()
+    if not aid:
+        aid = f"{typ}_{int(time.time() * 1000)}"
+    meta = raw.get("meta") if isinstance(raw.get("meta"), dict) else {}
+    return {
+        "id": aid,
+        "type": typ,
+        "project_id": project_id,
+        "name": str(raw.get("name") or ""),
+        "description": str(raw.get("description") or ""),
+        "lock_sentence": str(raw.get("lock_sentence") or ""),
+        "ref_image": str(raw.get("ref_image") or ""),
+        "meta": meta,
+    }
+
+
+def _assets_list(project_id: str, asset_type: str = "") -> list:
+    items = _assets_read_all().get(project_id) or []
+    if not isinstance(items, list):
+        return []
+    if asset_type:
+        items = [a for a in items if isinstance(a, dict) and a.get("type") == asset_type]
+    return items
+
+
+def _assets_upsert(project_id: str, raw: dict) -> dict:
+    asset = _norm_asset(raw, project_id)
+    with _ASSETS_LOCK:
+        data = _assets_read_all()
+        items = data.get(project_id)
+        if not isinstance(items, list):
+            items = []
+        replaced = False
+        for i, a in enumerate(items):
+            if isinstance(a, dict) and a.get("id") == asset["id"]:
+                items[i] = asset
+                replaced = True
+                break
+        if not replaced:
+            items.append(asset)
+        data[project_id] = items
+        _assets_write_all(data)
+    return asset
+
+
+def _assets_delete(project_id: str, asset_id: str) -> int:
+    with _ASSETS_LOCK:
+        data = _assets_read_all()
+        items = data.get(project_id) or []
+        if not isinstance(items, list):
+            items = []
+        kept = [a for a in items if not (isinstance(a, dict) and a.get("id") == asset_id)]
+        removed = len(items) - len(kept)
+        if kept:
+            data[project_id] = kept
+        else:
+            data.pop(project_id, None)
+        _assets_write_all(data)
+    return removed
+
+
 def _script_read(project_id: str) -> dict | None:
     _db_init()
     with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
@@ -443,7 +670,23 @@ def _script_read(project_id: str) -> dict | None:
                 d["shots"] = []
         except Exception:
             d["shots"] = []
+        # 场次与镜头一起回传：前端一次请求就能画场次树，不用再发一轮
+        d["scenes"] = _scenes_from_conn(conn, project_id)
         return d
+
+
+def _script_replace_shots(project_id: str, shots: list) -> bool:
+    """只替换 shots_json，供资产删除时清理镜头引用。"""
+    _db_init()
+    now = datetime.datetime.now().isoformat()
+    with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
+        row = conn.execute("SELECT title FROM scripts WHERE project_id=?", (project_id,)).fetchone()
+        if not row:
+            return False
+        conn.execute("UPDATE scripts SET shots_json=?, updated_at=? WHERE project_id=?",
+                     (json.dumps({"shots": shots}, ensure_ascii=False), now, project_id))
+        conn.commit()
+    return True
 
 
 def _new_export_job_id() -> str:
@@ -485,10 +728,18 @@ def _media_local_path(raw: str) -> str:
     data_dir = Path(os.environ.get("BREEZE_DATA") or (_ROOT / "data"))
     if s.startswith(("http://", "https://")):
         s = urlparse(s).path or ""
-    for prefix, sub in (("/api/audio/", "audio"), ("/api/refs/", "refs")):
+    for prefix, sub in (("/api/audio/", "audio"), ("/api/refs/", "refs"),
+                        ("/api/videos/", "videos"), ("/api/images/", "images")):
         if s.startswith(prefix):
             cand = (data_dir / sub / s[len(prefix):]).resolve()
+            # 带子目录的引用（audio/scripts/x/full.wav）退化为 data/<sub>/<path>
+            if not cand.is_file():
+                cand = (data_dir / sub / s[len(prefix):].lstrip("/")).resolve()
             return str(cand) if cand.is_file() else ""
+    # 已带 data 相对前缀的路径（audio/scripts/... / refs/...）直接拼
+    if s.startswith(("audio/", "refs/", "videos/", "images/")):
+        cand = (data_dir / s).resolve()
+        return str(cand) if cand.is_file() else ""
     p = Path(s)
     if p.is_absolute():
         return str(p) if p.is_file() else ""
@@ -986,32 +1237,55 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
         _h_json(h, resp if resp else {"error": "job not found"}, 200 if resp else 404)
         return True
 
-    # ---- GET /api/bee/scripts —— 剧本历史列表（摘要） ----
-    if parts == ["api", "bee", "scripts"]:
+    # ---- GET /api/bee/metrics/{project_id} —— A/B 指标序列 ----
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "metrics"]:
         _db_init()
         with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                "SELECT project_id, title, prompt, llm_backend, created_at, "
-                "LENGTH(shots_json) as shots_len FROM scripts "
-                "ORDER BY created_at DESC LIMIT 50"
+                "SELECT version, day, completion_3s, favorite_rate, views "
+                "FROM ab_metrics WHERE project_id=? ORDER BY day", (parts[3],)
+            ).fetchall()
+        _h_json(h, {"items": [dict(r) for r in rows]})
+        return True
+
+    # ---- GET /api/bee/captions/{project_id}?fmt=srt|vtt —— 由逐镜大字生成字幕 ----
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "captions"]:
+        sc = _script_read(parts[3])
+        if not sc:
+            _h_json(h, {"error": "script not found"}, 404)
+            return True
+        fmt = (qs.get("fmt", ["srt"])[0] or "srt").lower()
+        text = _captions_text(sc.get("shots") or [], fmt)
+        data = text.encode("utf-8")
+        h.send_response(200)
+        h.send_header("Content-Type", "text/plain; charset=utf-8")
+        h.send_header("Content-Disposition",
+                      f'attachment; filename="{parts[3]}.{fmt}"')
+        h.send_header("Content-Length", str(len(data)))
+        h.end_headers()
+        h.wfile.write(data)
+        return True
+
+    # ---- GET /api/bee/scripts —— 剧本历史列表（摘要） ----
+    if parts == ["api", "bee", "scripts"]:
+        _db_init()
+        # 列表只需要「有几镜」：直接从 shots_json 解析，别再逐行 _script_read。
+        # 旧写法在持锁循环里又开了 N 次连接（32 个项目实测首调 9.1 秒），
+        # 前端首屏因此长时间空白。
+        with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT project_id, title, prompt, llm_backend, created_at, shots_json "
+                "FROM scripts ORDER BY created_at DESC LIMIT 50"
             ).fetchall()
         scripts_list = []
         for r in rows:
-            raw_shots_len = r["shots_len"] or 0
-            # 粗略估 shot_count：实际需 JSON 解析，但列表只展示摘要
-            shot_count = 0
-            try:
-                full = _script_read(r["project_id"])
-                if full and full.get("shots"):
-                    shot_count = len(full["shots"])
-            except Exception:
-                pass
             scripts_list.append({
                 "project_id": r["project_id"],
                 "title": r["title"] or "(未命名剧本)",
                 "prompt": (r["prompt"] or "")[:80],
-                "shot_count": shot_count,
+                "shot_count": _shots_count(r["shots_json"]),
                 "llm_backend": r["llm_backend"],
                 "created_at": r["created_at"],
             })
@@ -1026,6 +1300,19 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
             _h_json(h, sc)
         else:
             _h_json(h, {"error": "script not found", "project_id": pid}, 404)
+        return True
+
+    # ---- GET /api/bee/scenes/{project_id} —— 场次列表 ----
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "scenes"]:
+        pid = parts[3]
+        _h_json(h, {"project_id": pid, "scenes": _scenes_read(pid)})
+        return True
+
+    # ---- GET /api/bee/assets/{project_id} —— 资产列表（?type=scene|prop|extra） ----
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "assets"]:
+        pid = parts[3]
+        typ = (qs.get("type") or [""])[0]
+        _h_json(h, {"project_id": pid, "assets": _assets_list(pid, typ)})
         return True
 
     return False
@@ -1070,6 +1357,104 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
         except Exception:
             body = {}
     parts = [p for p in path.split("/") if p]
+
+    # ---- POST /api/bee/first-frame/{project_id} —— 按镜生成首帧静帧（G-01）----
+    # 与 /api/image/generate 的区别：这里由服务端解析镜头的 role_id → 角色参考图，
+    # 走 IP-Adapter 锁脸；前端不需要知道 data 目录路径。
+    if len(parts) == 4 and parts[0:2] == ["api", "bee"] and parts[2] == "first-frame":
+        from api import image_gen
+        prompt = str(body.get("prompt") or "").strip()
+        if not prompt:
+            _h_json(h, {"ok": False, "error": "这个镜头还没有画面描述，先写 prompt 再出静帧"}, 400)
+            return True
+        try:
+            width = int(body.get("width") or 768)
+            height = int(body.get("height") or 432)
+        except (TypeError, ValueError):
+            width, height = 768, 432
+        ip_path, note = "", ""
+        role_id = str(body.get("role_id") or "").strip()
+        look_id = str(body.get("look_id") or "").strip()
+        if role_id:
+            role = _apply_role_look(_role_by_id(role_id) or {}, look_id)
+            ref = str(role.get("ref_image") or "").strip()
+            if ref.startswith("/api/"):
+                ref = ref[len("/api/"):]
+            if ref:
+                try:
+                    caps = image_gen.capabilities()
+                    if (caps.get("ipadapter") or {}).get("available"):
+                        ip_path = ref
+                        note = "已用角色参考图（IP-Adapter）"
+                    else:
+                        note = "IP-Adapter 未就绪，本次按纯文本出图"
+                except Exception:
+                    note = "参考图能力探测失败，本次按纯文本出图"
+        try:
+            meta = image_gen.generate(prompt=prompt,
+                                      negative=str(body.get("negative") or ""),
+                                      width=width, height=height, ip_path=ip_path)
+            _h_json(h, {"ok": True, "url": meta.get("url", ""), "note": note,
+                        "width": meta.get("width"), "height": meta.get("height"),
+                        "seed": meta.get("seed"), "seconds": meta.get("seconds")})
+        except image_gen.ImageGenError as e:
+            _h_json(h, {"ok": False, "error": str(e)}, 400)
+        except Exception as e:
+            _h_json(h, {"ok": False, "error": f"出图失败：{e}"}, 500)
+        return True
+
+    # ---- POST /api/bee/last-frame/{project_id} —— 取成片末帧（段间连续）----
+    if len(parts) == 4 and parts[0:2] == ["api", "bee"] and parts[2] == "last-frame":
+        import subprocess, shutil
+        from api import image_gen
+        raw_video = str(body.get("video_url") or body.get("video_path") or "").strip()
+        src = _media_local_path(raw_video)
+        if not src:
+            _h_json(h, {"ok": False, "error": "视频文件不存在，无法取末帧（只接受本机视频）"}, 404)
+            return True
+        name = f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{os.urandom(4).hex()}-last.png"
+        out = image_gen.images_dir() / name
+        try:
+            r = subprocess.run([(shutil.which("ffmpeg") or "ffmpeg"), "-y",
+                                "-sseof", "-0.2", "-i", src, "-frames:v", "1", str(out)],
+                               capture_output=True, text=True, timeout=60)
+            if not out.is_file() or out.stat().st_size < 1024:
+                tail = (r.stderr or "").strip().splitlines()[-3:]
+                _h_json(h, {"ok": False, "error": "取末帧失败：" + " / ".join(tail)}, 500)
+                return True
+        except Exception as e:
+            _h_json(h, {"ok": False, "error": f"取末帧失败：{e}"}, 500)
+            return True
+        _h_json(h, {"ok": True, "url": f"/api/images/{name}"})
+        return True
+
+    # ---- POST /api/bee/metrics/{project_id} —— 录一条 A/B 指标（同日覆盖）----
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "metrics"]:
+        _db_init()
+        pid = parts[3]
+        ver = str(body.get("version") or "A").upper()
+        day = str(body.get("day") or "")[:10]
+        if ver not in ("A", "B") or len(day) != 10:
+            _h_json(h, {"error": "version 必须是 A/B，day 必须是 YYYY-MM-DD"}, 400)
+            return True
+        def _num(key):
+            try:
+                return float(body.get(key) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
+            conn.execute(
+                "INSERT INTO ab_metrics(project_id,version,day,completion_3s,favorite_rate,views,updated_at) "
+                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(project_id,version,day) DO UPDATE SET "
+                "completion_3s=excluded.completion_3s, favorite_rate=excluded.favorite_rate, "
+                "views=excluded.views, updated_at=excluded.updated_at",
+                (pid, ver, day, _num("completion_3s"), _num("favorite_rate"),
+                 int(_num("views")), now),
+            )
+            conn.commit()
+        _h_json(h, {"ok": True, "project_id": pid, "version": ver, "day": day})
+        return True
 
     # ---- POST /api/video/upscale —— 视频超分（后台任务，逐帧进度）----
     if parts == ["api", "video", "upscale"]:
@@ -1262,6 +1647,8 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
             return True
         prompt = str(body.get("prompt", ""))
         image_url = str(body.get("image_url", ""))
+        # 统一负面词：项目级传入；本地 ComfyUI 会替换内置负面词，云端 provider 忽略
+        negative = str(body.get("negative", "") or "")
         role_id = str(body.get("role_id") or "").strip()
         image_path = str(body.get("image_path") or "").strip()
         engine = str(body.get("engine") or "").strip().lower()
@@ -1315,7 +1702,7 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
         # 角色参考图：传 role_id 即可，服务端从 roles.json 解析，
         # 前端不必自己拼 URL，也避免绕开授权校验。
         if role_id:
-            role = _role_by_id(role_id)
+            role = _apply_role_look(_role_by_id(role_id), str(body.get("look_id") or "").strip())
             if not role:
                 _h_json(h, {"error": "角色不存在，请刷新后重试"}, 404)
                 return True
@@ -1329,6 +1716,38 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
             except ProviderError as e:
                 _h_json(h, {"error": str(e)}, 400)
                 return True
+
+        # 云端多角色参考图：前端带 role_refs（role_id + look_id），
+        # 支持多图的 provider（Vidu/即梦）透传，不支持的只取首张。
+        # 本地 ComfyUI 仍单图，避免 8GB 显存被多图挤爆。
+        image_urls = []
+        role_refs = body.get("role_refs")
+        if provider != "comfyui" and isinstance(role_refs, list):
+            seen = set()
+            for ref in role_refs:
+                if not isinstance(ref, dict):
+                    continue
+                rid = str(ref.get("role_id") or "").strip()
+                if not rid or rid in seen:
+                    continue
+                seen.add(rid)
+                role = _apply_role_look(_role_by_id(rid), str(ref.get("look_id") or "").strip())
+                # 没定妆图的同框角色只进 prompt，不阻塞出片
+                if not role or not str(role.get("ref_image") or "").strip():
+                    continue
+                try:
+                    _require_ref_consent(role)
+                    url = _ref_image_for_cloud(role)
+                except ProviderError as e:
+                    _h_json(h, {"error": str(e)}, 400)
+                    return True
+                if url and url not in image_urls:
+                    image_urls.append(url)
+        # 首帧/主角图排第一，provider 取首张时仍是主角色
+        if image_url and image_url not in image_urls:
+            image_urls.insert(0, image_url)
+        elif not image_url and image_urls:
+            image_url = image_urls[0]
 
         # 1. Key 检查（comfyui 是本机服务，不需要 Key）
         api_key = "" if provider == "comfyui" else _get_key(provider)
@@ -1349,7 +1768,8 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
         # 3. 发起任务
         try:
             result = prov.generate(GenRequest(
-                prompt=prompt, image_url=image_url,
+                prompt=prompt, image_url=image_url, image_urls=image_urls,
+                negative=negative,
                 duration=duration, resolution=resolution,
                 engine=engine,
             ))
@@ -1414,6 +1834,25 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
             return True
         ejid = _new_export_job_id()
         out_dir = _ROOT / "outputs" / "bee-studio" / project_id
+        # G-02/G-03：导出规格与转场由前端平台预设透传；非法值收敛到默认，不让后台线程崩
+        export_res = str(body.get("resolution") or "1080p")
+        try:
+            export_fps = int(body.get("fps") or 30)
+        except (TypeError, ValueError):
+            export_fps = 30
+        try:
+            export_fade = float(body.get("fade", 0.3))
+        except (TypeError, ValueError):
+            export_fade = 0.3
+        # G-05：配音语速倍率（0.85/0.9 = 放慢）。越界收敛回原速，别让 ffmpeg 报错
+        try:
+            export_speed = float(body.get("voice_speed", 1.0))
+        except (TypeError, ValueError):
+            export_speed = 1.0
+        if not (0.5 <= export_speed <= 2.0):
+            export_speed = 1.0
+        # G-07：环境音底噪，缺省开
+        export_ambient = body.get("ambient", True) is not False
         now_iso = datetime.datetime.now().isoformat()
         _export_job_write({
             "job_id": ejid,
@@ -1433,7 +1872,9 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
                 j["status"] = "running"
                 j["poll_count"] = 0
                 _export_job_write(j)
-                result = _ffmpeg_compose(shots, out_dir)
+                result = _ffmpeg_compose(shots, out_dir, resolution=export_res,
+                                         fps=export_fps, fade=export_fade,
+                                         voice_speed=export_speed, ambient=export_ambient)
                 j = _export_job_read(ejid) or {}
                 if result.get("error"):
                     j["status"] = "failed"
@@ -1647,6 +2088,43 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
                 _h_json(h, {"error": _clip_reason(f"LLM 失败 + mock 也挂了: {exc2}")}, 502)
         return True
 
+    # ---- POST /api/bee/assets/{project_id} —— 新建/更新资产 ----
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "assets"]:
+        pid = parts[3]
+        raw = body.get("asset")
+        if not isinstance(raw, dict):
+            _h_json(h, {"error": "asset 必须是对象"}, 400); return True
+        try:
+            _h_json(h, {"ok": True, "asset": _assets_upsert(pid, raw)})
+        except Exception as exc:
+            _h_json(h, {"error": _clip_reason(exc, 120)}, 500)
+        return True
+
+    # ---- PUT /api/bee/assets/{project_id}/{asset_id} —— 更新资产 ----
+    if len(parts) == 5 and parts[0:3] == ["api", "bee", "assets"]:
+        pid, aid = parts[3], parts[4]
+        raw = body.get("asset")
+        if not isinstance(raw, dict):
+            _h_json(h, {"error": "asset 必须是对象"}, 400); return True
+        try:
+            _h_json(h, {"ok": True, "asset": _assets_upsert(pid, {**raw, "id": aid})})
+        except Exception as exc:
+            _h_json(h, {"error": _clip_reason(exc, 120)}, 500)
+        return True
+
+    # ---- POST /api/bee/scenes/{project_id} —— 保存场次（整体替换） ----
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "scenes"]:
+        pid = parts[3]
+        scenes = body.get("scenes")
+        if not isinstance(scenes, list):
+            _h_json(h, {"error": "scenes 必须是数组"}, 400); return True
+        try:
+            saved = _scenes_write(pid, scenes)
+            _h_json(h, {"ok": True, "saved_scenes": saved})
+        except Exception as exc:
+            _h_json(h, {"error": _clip_reason(exc, 120)}, 500)
+        return True
+
     # ---- POST /api/bee/script/{project_id}/shots —— G4-P1: 保存 shots（自动保存） ----
     if len(parts) == 5 and parts[0:3] == ["api", "bee", "script"] and parts[4] == "shots":
         pid = parts[3]
@@ -1818,6 +2296,7 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
                     raw_d = 5
                 req = GenRequest(
                     prompt=str(shot.get("prompt") or ""),
+                    negative=str(shot.get("negative") or body.get("negative") or ""),
                     image_url=img,
                     duration=float(raw_d),
                     resolution=str(shot.get("resolution") or "720p"),
@@ -1871,6 +2350,9 @@ def handle(h: BaseHTTPRequestHandler, method: str, path: str,
         return handle_get(h, path)
     if method == "POST":
         return handle_post(h, path, body_bytes=body, ctype=ctype)
+    if method == "PUT":
+        # 资产更新走同一套 body 解析；panel 的 do_PUT 会把请求转进来
+        return handle_post(h, path, body_bytes=body, ctype=ctype)
     if method == "DELETE":
         return handle_delete(h, path)
     return False
@@ -1881,6 +2363,46 @@ def handle(h: BaseHTTPRequestHandler, method: str, path: str,
 # ------------------------------------------------------------------
 def handle_delete(h: BaseHTTPRequestHandler, path: str) -> bool:
     parts = [p for p in path.split("/") if p]
+
+    # ---- DELETE /api/bee/assets/{pid}/{aid} —— 删场景/道具/群演资产 ----
+    if len(parts) == 5 and parts[0:3] == ["api", "bee", "assets"]:
+        pid, aid = parts[3], parts[4]
+        removed = _assets_delete(pid, aid)
+        # 场次引用它的要清掉 assetId，避免留下失效绑定
+        scenes = _scenes_read(pid)
+        unbound_scenes = 0
+        affected_scene_ids = set()
+        for sc in scenes:
+            if isinstance(sc, dict) and sc.get("assetId") == aid:
+                affected_scene_ids.add(sc.get("id"))
+                sc["assetId"] = None
+                unbound_scenes += 1
+        if unbound_scenes:
+            _scenes_write(pid, scenes)
+        # 镜头引用它的（群演组/道具）也要清掉，否则下次生成会带失效 id；
+        # 场景资产没有镜头直连，按「被解绑场次下的镜头数」计入影响面。
+        unbound_shots = 0
+        sc_data = _script_read(pid)
+        if sc_data:
+            shots = sc_data.get("shots") or []
+            scene_affected = 0
+            changed = 0
+            for sh in shots:
+                if not isinstance(sh, dict):
+                    continue
+                if sh.get("scene_id") in affected_scene_ids:
+                    scene_affected += 1
+                for key in ("extra_ids", "prop_ids"):
+                    ids = sh.get(key)
+                    if isinstance(ids, list) and aid in ids:
+                        sh[key] = [x for x in ids if x != aid]
+                        changed += 1
+            if changed:
+                _script_replace_shots(pid, shots)
+            unbound_shots = scene_affected + changed
+        _h_json(h, {"ok": removed > 0, "removed": removed,
+                    "unbound_scenes": unbound_scenes, "unbound_shots": unbound_shots})
+        return True
 
     # ---- DELETE /api/images/{name} —— 删掉一张出图（含侧车元数据）----
     if len(parts) == 3 and parts[0:2] == ["api", "images"]:
