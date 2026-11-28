@@ -1,0 +1,20 @@
+[FAIL] 服务       7861 面板       None <urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] 服务       7860 TTS      None <urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[WARN] 服务       8188 ComfyUI  None 未启动（本地出片/超分不可用）
+[FAIL] 页面       制声台           / 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] 页面       视频工作台         /bee-studio.html 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] 页面       图片工坊          /image-studio.html 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] 页面       视频超分          /video-enhance.html 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      音色列表          /api/voices 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      角色列表          /api/roles 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      历史记录          /api/history 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      运行状态          /api/status 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      TTS 模型        /api/model 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      路由清单          /api/routes 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      AI 模型         /api/models 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      剧本历史          /api/scripts 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API      视频任务          /api/bee/video/jobs 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API(可选)  Provider 列表   /api/providers 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+[FAIL] API(可选)  成本对比          /api/cost/compare?resolution=720p&duration=5 连接失败：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>
+
+汇总：PASS 0 · WARN 1 · FAIL 17

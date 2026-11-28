@@ -67,6 +67,18 @@ _MIN_FREE_VRAM_MB = 700
 # 那种必然换页卡死的区间。2500MB 在「已知可用值 1154MB」之上留足余量。
 _MIN_FREE_VRAM_MB_I2V = 2500
 
+# ---- 快档目标（REQ-20261128-05）----
+# 硬门槛只防「跑不完」，目标值负责「跑得快」。实测（2026-11-26）：
+# 5B 带图在整卡空闲 5742MB 时 2.03 秒/步，1154MB 时 8 秒/步（端到端 305 秒）。
+# 语音常驻占约 2.3GB，恰好把空闲压在 3000MB —— 高于硬门槛 2500 就永远不会触发
+# 「请语音让卡」，于是重型出片长期跑在慢档。目标值定在 5200 是为了越过这条线，
+# 让让卡逻辑真正生效；它不是硬门槛（低于它仍可出片，只是慢）。
+_TARGET_FREE_VRAM_MB_I2V = 5200
+# 纯文本 1.3B：实测空闲 808MB 仍能出片（158.8 秒），但它与 5B 共用同一个
+# 6.4GB 文本编码器，缓存没清时会掉进换页。所以出片前一律清缓存；
+# 只有当空闲低到 2600MB（说明除了语音还有别的东西占卡）才值得付语音重载代价。
+_TARGET_FREE_VRAM_MB_T2V = 2600
+
 # ---- SVD XT 1.1（快出档，第二个动作方案）----
 # 单文件 4.56GB（UNet 1428 / VAE 372 / CLIP-Vision 646 个张量，全 F16），
 # 8GB 卡能整份驻留，不用像 5B 那样全程换页。官方 video_svd 模板参数：
@@ -160,13 +172,8 @@ class ComfyUIProvider(BaseProvider):
         # SVD 没有文本条件：空提示词是合法的，别拿 5B 的规则拦它
         if not req.prompt.strip() and not use_svd:
             raise ProviderError("提示词不能为空")
-        if is_i2v:
-            # 图生视频要独占大半张卡：先清掉 ComfyUI 自己缓存的上一单权重（去掉
-            # --disable-smart-memory 后它会一直把模型留在显存里）。不清的话
-            # 实测提交时只剩 742MB，5B 全程换页、30 分钟都出不来。
-            self._flush_comfy_cache()
-        # 带图走 5B/SVD，显存门槛比 1.3B 高得多
-        self._require_online(_MIN_FREE_VRAM_MB_I2V if is_i2v else _MIN_FREE_VRAM_MB)
+        # 出片前统一预检：清 ComfyUI 缓存 → 按目标值请语音让卡 → 只拦真跑不完的
+        self._preflight_vram(heavy=is_i2v)
 
         if is_i2v:
             # 带参考图：默认 Wan2.2 TI2V-5B（慢但脸稳定），
@@ -341,6 +348,20 @@ class ComfyUIProvider(BaseProvider):
                 if isinstance(item, (list, tuple)) and len(item) > 1 and str(item[1]) == job_id:
                     return True
         return False
+
+    def _preflight_vram(self, *, heavy: bool) -> None:
+        """提交工作流之前的显存预检（REQ-20261128-05）。
+
+        顺序固定：清 ComfyUI 缓存 → 低于目标值就请语音让卡 → 低于硬门槛才拒绝。
+        两个阈值分工不同：目标值决定「跑得快不快」，硬门槛决定「能不能跑完」。
+        语音服务不可达或正在合成时，让卡失败只影响速度，不影响正确性。
+        """
+        self._flush_comfy_cache()
+        target = _TARGET_FREE_VRAM_MB_I2V if heavy else _TARGET_FREE_VRAM_MB_T2V
+        free = _gpu_free_mb()
+        if free is not None and free < target:
+            _free_tts_vram(target)
+        self._require_online(_MIN_FREE_VRAM_MB_I2V if heavy else _MIN_FREE_VRAM_MB)
 
     def _require_online(self, need_mb: int = _MIN_FREE_VRAM_MB) -> None:
         try:

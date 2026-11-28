@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from api.textclip import clip_reason
+
 Provider = Literal["jimeng", "kling", "vidu", "wanx", "comfyui"]
 Resolution = Literal["720p", "1080p"]
 
@@ -179,7 +181,7 @@ def compare(resolution: Resolution, duration: float,
                                    prompt=prompt, is_image=is_image))
         except Exception as e:
             quotes.append(CostQuote(p, _LABELS[p], resolution, duration, duration,
-                                    0, 0, "", notes=str(e)[:80]))
+                                    0, 0, "", notes=clip_reason(e, 80)))
     quotes.sort(key=lambda q: q.total_cost)
     return quotes
 

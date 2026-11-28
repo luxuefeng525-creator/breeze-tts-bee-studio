@@ -1,0 +1,103 @@
+自检 · 项目根 F:\TTS2\breeze-tts
+
+[目录结构]
+  ✓ 必要目录齐全 — 5 项
+  ⚠ 空目录残留 — 1 处：.venv/Include
+
+[版本一致性]
+  ⚠ 不适用 — 本工程未安装 ai-workflow 包，无包级版本可校
+
+[记忆健康度]
+  ✓ 记忆条目 — 正式 0（结构化 0）· 候选 9 · 待晋升 0
+  ✓ 观察流自测通过 — OBS SELFTEST OK 6 条（同因合并 / 计数累计 / digest 幂等 / 存量×3 / 组数报告 / 无残留）
+  ✓ 记忆闭环自测通过 — MEM SELFTEST OK 10 组（同日防刷 / 短理由拒绝 / 担保晋升留痕 / 改写留旧值 / 证据消失提前复审 / 标记保留 / search 限额记账 / 字段错位防护 / 条目身份证 / 跨进程锁）
+  ✓ 现场生成器自测通过 — NEXT-SCENE SELFTEST OK 11 组（标记式替换 / 标记缺失不覆盖 / 提交后不阻断 / 版本错阻断 / 多区块 / 行尾保持 / 非 git 报错 / 幂等 / 消费工程跳过 / 最后更新行校验 / 空模板包不扰动）
+
+[临时产物]
+  ✓ 无 .bak 残留 — 扫描 3569 个文件
+  ⚠ 分发包检查跳过 — 当前工程不是技能包（无 SKILL.md + skills/）—— zip 与 pack.mjs 不适用
+  ⚠ NEXT.md 现场检查跳过 — 当前工程没有 harness/NEXT.md（消费工程不生成它，只有包工程有）
+  ✖ HANDOFF 已过期 — HANDOFF.md 停在 2026-11-28 20:10，早于 REQ-20261128-03/state.md —— 换工具会读到旧现场；跑 node harness/engine/harness.mjs handoff REQ-20261128-03 --write
+  ✓ 自检判据自测通过 — SELFCHECK SELFTEST OK 9 组
+  ⚠ 范围排除清单未配置 — 没有 OUT-OF-SCOPE.md（消费工程可以没有；本仓应有一份）
+  ⚠ 决策记录未配置 — 没有 docs/adr/（消费工程可以没有；本仓应有一份）
+  ✓ 无孤儿分发包
+  ✓ 无评测工作产物
+  ✓ 包根无多余文件类型 — 白名单校验通过（4 个文件）
+  ✓ 包内无运行数据目录 — harness / .ai-workflow / node_modules 均未出现在包根
+
+[工作区父目录]
+  ⚠ 不适用 — harness.config.json 未启用 workspaceParent（enabled=false 或缺失）
+
+[未跟踪文件]
+  ⚠ 未跟踪文件 — 2 个：?? api/textclip.py | ?? harness/requirements/REQ-20261128-03/
+
+[宿主一致性]
+  ⚠ 不适用 — 本工程未安装 ai-workflow 包，无宿主可校
+
+[发布收口]
+  ⚠ 发布收口跳过 — 当前工程不是技能包，版本 / ZIP / 宿主 / tag 不适用
+
+[规则目录洁净]
+  ✓ 规则加载目录内无备份目录 — 已查 6 个规则目录
+
+[需求包阶段]
+  ⚠ 未收口的需求包 — REQ-20261128-03(G1 已过)；另有 1 个已归档，不计入
+
+[决策卡片]
+  ✓ 决策卡片检查通过 — 好 exit=0 · 坏 exit=1 · 缺默认 exit=1
+
+[技能审计]
+  ⚠ 不适用 — 本工程未安装 ai-workflow 包，无技能可审
+
+[技能可加载性]
+  ✓ 「命中技能先读正文」硬规则在位 — rules.md 与 AGENTS.md 模板都有
+  ✓ 技能正文都在 500 行内 — 24 个技能
+  ⚠ 技能索引 — 未找到 build-skills-index.mjs —— 跳过索引检查
+  ✓ 文档里的命令都指向真实文件 — 27 份 md 全部核对
+  ✓ 常驻入口指向技能与记忆 — 技能索引 / 路由命令 / 长期记忆 三处都在入口
+  ⚠ UI 动效配方 — 本包没有 ui-design 技能，跳过
+  ✓ 同名技能已消歧 — 8 个 description 均带包内标识
+  ⚠ 触发词覆盖 — 未找到 check-trigger-coverage.mjs —— 跳过
+  ⚠ 技能 changeset — 未找到 skill-changeset.mjs —— 跳过
+  ⚠ 技能 changeset consume 边界 — 未找到 skill-changeset.mjs —— 跳过
+  ⚠ 交付形态没接进入口 — SKILL.md 没提 delivery-shape.md —— 宿主副本没指向，不影响包本身
+
+[未结事项]
+  ✓ 未结事项清单健康 — 1 条：待决 0 · 未做 0 · 部分 0 · 已做 0 · 已废弃 1
+
+[双分支一致性]
+  ✓ 文本与 JSON 同口径 — BRANCH OK 3 组（文本与 JSON 同口径） · quick
+
+[session 分支陈旧度]
+  ✓ session 分支陈旧度 — 无 session/* 远端分支
+
+[风险与归因]
+  ✓ 风险分档自测通过 — RISK SELFTEST OK 8 条
+  ✓ 失败归因自测通过 — FAILURE SELFTEST OK 10 条
+  ⚠ 档位一致性 — 任务单声明 L1，实际改动 L（8 文件）—— 以大的为准，回写 size
+
+[度量]
+  ✓ 度量脚本自测通过 — METRICS SELFTEST OK 8 条
+  ✓ 度量记录在更新 — 17 条 · 最近 2026-11-28 10:24
+
+[写侧守卫]
+  ✓ 写侧守卫自测通过 — SELFTEST OK 17 条（7 必拦 / 2 提醒 / 8 放行）
+
+[协议预算]
+  ✓ 每轮常驻在预算内 — 667 / 700 token（AGENTS.md）
+  ✓ 常驻与手册无黑话 — 6 个文件扫过，0 处
+
+[dashboard 门禁口径]
+  ⚠ dashboard 门禁口径与 gate 一致 — serve-project.mjs 不在，跳过（非 dashboard 工程）
+
+[审查项落地]
+  ✓ 可机检项已落成检查 — 6 个包 · 0 项可机检，检查项均存在
+
+[并发纪律]
+  ✓ 并发纪律入口在位 — git-atomic worktree/merge + 3 个入口
+  ⚠ 并发纪律入口未建 — .cursorrules 不存在，按宿主补
+
+────────────────────────────────────────────────────
+阻断 1 · 提示 21 · 放行 30
+BLOCKED —— 先修阻断项再动手

@@ -1,0 +1,15 @@
+现场验证（2026-11-28 23:41，实机 8GB RTX 5060）
+命令：.venv\Scripts\python.exe -   （脚本内容见 02-test.md §2 AC-01 步骤）
+前置：先让语音服务合成一句，把模型装回显存
+
+1) 起始: 2727, 5169 | health: paused
+2) 合成: 200 38400 bytes
+3) 语音加载后: 6749, 1147
+4) 快档目标: 5200 MB；调用前空闲: 1134
+5) 预检后空闲: 5202
+6) 语音状态: {'status': 'paused', 'backend': 'faster', 'loaded_model': None, 'model_switches': 3,
+   'busy_seconds': 0.0, 'max_synth_seconds': 1800,
+   'note': 'model unloaded to free VRAM; the next synthesis reloads it'}
+
+结论：语音模型装载后整卡只剩 1147MB，预检把语音请下卡后回到 5202MB，
+      越过快档目标 5200MB（实测 5742MB 对应 2.03 秒/步，1154MB 对应 8 秒/步）。

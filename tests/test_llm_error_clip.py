@@ -1,10 +1,10 @@
 # coding: utf-8
-"""异常文案尾部保留截断的守卫（REQ-20261128-01）。
+"""异常文案尾部保留截断的守卫（REQ-20261128-01 / REQ-20261128-03）。
 
 只证明后端把「能定位问题的尾部信息」带出来了，不启服务、不连真实 LLM：
 - helper 行为：长文本保留尾部、短文本原样、空值占位；
 - script-gen 降级路径：call_chat 抛长异常时，响应里的 mock_reason 仍含尾部标记；
-- 静态扫描：router.py 不再出现 `str(异常)[:N]` 形式的头部硬切。
+- 静态扫描：router.py 与超分/成本/模板三处入口都不再出现 `str(异常)[:N]` 头部硬切。
 """
 from __future__ import annotations
 
@@ -14,9 +14,17 @@ import re
 from pathlib import Path
 
 from api import router
+from api.textclip import clip_reason
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUTER_PY = ROOT / "api" / "router.py"
+# REQ-20261128-03：同一策略扩展到三个入口，避免头切回归
+CLIP_FILES = [
+    ROUTER_PY,
+    ROOT / "api" / "video_upscale.py",
+    ROOT / "api" / "cost_calc.py",
+    ROOT / "api" / "comfy_templates.py",
+]
 
 _LONG_TAIL = "[WinError 10061] ConnectionRefusedTailMarker"
 
@@ -121,10 +129,21 @@ def test_script_gen_degradation_preserves_tail(monkeypatch) -> None:
 
 
 def test_router_has_no_bare_exception_head_slice() -> None:
-    """同一策略覆盖 router.py：不能再有裸的异常头部硬切。"""
-    src = ROUTER_PY.read_text(encoding="utf-8")
+    """同一策略覆盖 router.py 与三个入口模块：不能再有裸的异常头部硬切。"""
     # 覆盖两种写法：f-string 整体切片、str(...) 切片；同时覆盖 [:N] 与 [0:N]
     pattern = (r'(?:f?"[^"\n]*\{(?:e|exc|err|error)\}[^"\n]*"'
                r'|str\([^)\n]*\))\s*\[\s*(?:\d+\s*:|:\s*\d+)\s*\]')
-    hits = re.findall(pattern, src)
-    assert not hits, f"router.py 仍存在异常头部硬切：{hits}"
+    offenders = {}
+    for path in CLIP_FILES:
+        hits = re.findall(pattern, path.read_text(encoding="utf-8"))
+        if hits:
+            offenders[path.name] = hits
+    assert not offenders, f"仍存在异常头部硬切：{offenders}"
+
+
+def test_router_alias_points_to_shared_helper() -> None:
+    """router 的别名必须指向公共实现，避免两处漂移；长 limit 也保留尾部。"""
+    assert router._clip_reason is clip_reason
+    out = clip_reason(_long_exc(), 400)
+    assert out.endswith(_LONG_TAIL), f"400 上限下尾部被切：{out!r}"
+    assert len(out) <= 401, f"超出上限：{len(out)}"

@@ -1,0 +1,169 @@
+............Fsss.sssss.s.ssss........................................... [ 10%]
+.......................................................................s [ 21%]
+........................................................................ [ 32%]
+........................................................................ [ 43%]
+........................................................................ [ 54%]
+........................................................................ [ 64%]
+........................................................................ [ 75%]
+........................................................................ [ 86%]
+........................................................................ [ 97%]
+..................                                                       [100%]
+================================== FAILURES ===================================
+_______________________ test_clone_voice_cfg_is_clamped _______________________
+
+base_url = 'http://127.0.0.1:1363'
+
+    def test_clone_voice_cfg_is_clamped(base_url):
+        """克隆音色（无指令）不支持 CFG：面板应自动钳到 1 并成功合成（回归：曾触发上游500）。"""
+        code, _ = _req(base_url + "/api/model")
+        if code != 200:
+            pytest.skip("API 7860 offline")
+    
+        import math
+        pcm = b"".join(struct.pack("<h", int(12000 * math.sin(i / 8))) for i in range(24000))
+        wav = P.pcm_to_wav(pcm)
+        boundary = uuid.uuid4().hex
+        body = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"ref_audio\"; filename=\"ref.wav\"\r\n"
+            f"Content-Type: application/octet-stream\r\n\r\n".encode() + wav + b"\r\n"
+            + f"--{boundary}--\r\n".encode()
+        )
+        code, v = _req(base_url + "/api/voices", "POST", json.dumps({
+            "name": "克隆CFG钳位", "type": "clone", "ref_text": "这是参考音频里实际说出的一句话。",
+        }).encode(), "application/json")
+        vid = v["id"]
+        code, up = _req(base_url + f"/api/voices/{vid}/ref", "POST", body, f"multipart/form-data; boundary={boundary}")
+        assert code == 200
+    
+        # 用户传 cfg_scale=4（原触发上游 ValueError 500），修复后面板应钳位并合成成功
+        fd = uuid.uuid4().hex
+        synth_body = (
+            f"--{fd}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n克隆音色测试文本\r\n"
+            f"--{fd}\r\nContent-Disposition: form-data; name=\"voice_id\"\r\n\r\n{vid}\r\n"
+            f"--{fd}\r\nContent-Disposition: form-data; name=\"cfg_scale\"\r\n\r\n4\r\n"
+            f"--{fd}\r\nContent-Disposition: form-data; name=\"seed\"\r\n\r\n42\r\n"
+            f"--{fd}--\r\n"
+        ).encode()
+>       code, res = _req(base_url + "/api/synthesize", "POST", synth_body, f"multipart/form-data; boundary={fd}", timeout=300)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+test_panel.py:393: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+test_panel.py:115: in _req
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py:189: in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py:489: in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py:506: in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py:466: in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py:1348: in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py:1323: in do_open
+    r = h.getresponse()
+        ^^^^^^^^^^^^^^^
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\client.py:1459: in getresponse
+    response.begin()
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\client.py:336: in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <http.client.HTTPResponse object at 0x00000180DD09C730>
+
+    def _read_status(self):
+        line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+        if len(line) > _MAXLINE:
+            raise LineTooLong("status line")
+        if self.debuglevel > 0:
+            print("reply:", repr(line))
+        if not line:
+            # Presumably, the server closed the connection before
+            # sending a valid response.
+>           raise RemoteDisconnected("Remote end closed connection without"
+                                     " response")
+E           http.client.RemoteDisconnected: Remote end closed connection without response
+
+C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\client.py:305: RemoteDisconnected
+---------------------------- Captured stderr call -----------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 6565)
+Traceback (most recent call last):
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\server.py", line 447, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "F:\TTS2\breeze-tts\panel.py", line 2616, in handle_one_request
+    super().handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\server.py", line 435, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "F:\TTS2\breeze-tts\panel.py", line 3410, in do_POST
+    code, raw = self._infer_with_retry("/v1/audio/speech", out_body, out_ctype,
+                ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                       headers_out=_up_hdrs)
+                                       ^^^^^^^^^^^^^^^^^^^^^
+  File "F:\TTS2\breeze-tts\panel.py", line 2604, in _infer_with_retry
+    return _post_with_retry(api_path, body, content_type, timeout, headers_out)
+  File "F:\TTS2\breeze-tts\panel.py", line 119, in _post_with_retry
+    code, raw, _ct = _post_upstream(api_path, body, content_type,
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                    timeout, headers_out)
+                                    ^^^^^^^^^^^^^^^^^^^^^
+  File "F:\TTS2\breeze-tts\panel.py", line 91, in _post_upstream
+    with urlopen(req, timeout=timeout) as resp:
+         ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py", line 189, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py", line 489, in open
+    response = self._open(req, data)
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py", line 506, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+                              '_open', req)
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py", line 466, in _call_chain
+    result = func(*args)
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py", line 1348, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\urllib\request.py", line 1323, in do_open
+    r = h.getresponse()
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\client.py", line 1459, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\http\client.py", line 297, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Users\Administrator\.workbuddy\binaries\python\versions\3.13.12\Lib\socket.py", line 723, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [WinError 10054] 远程主机强迫关闭了一个现有的连接。
+----------------------------------------
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  F:\TTS2\breeze-tts\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED test_panel.py::test_clone_voice_cfg_is_clamped - http.client.RemoteDisconnected: Remote end closed connection without response
+1 failed, 651 passed, 14 skipped, 1 warning in 416.11s (0:06:56)

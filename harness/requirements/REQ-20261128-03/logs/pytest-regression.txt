@@ -1,0 +1,39 @@
+.............................................Fss.s...................... [ 83%]
+..............                                                           [100%]
+================================== FAILURES ===================================
+_____________________ test_synth_job_lifecycle_and_concat _____________________
+
+base_url = 'http://127.0.0.1:1645'
+
+    def test_synth_job_lifecycle_and_concat(base_url):
+        if not _upstream_online(base_url):
+            pytest.skip("上游 7860 不在线")
+        voice = _mk_voice(base_url, "任务测试音色")
+        role = _mk_role(base_url, "任务甲", voice["id"], "中性", "adult_m")
+        s = _mk_script(base_url, "\n".join([
+            "任务甲：第一句。",
+            "任务甲：第二句。",
+        ]), gap=0.3)
+        try:
+            code, job = _json_req(base_url + f"/api/scripts/{s['id']}/synth", "POST", {})
+            assert code == 200 and job.get("job_id"), job
+            assert job["total"] == 2
+    
+            deadline = time.time() + 240
+            state = {}
+            while time.time() < deadline:
+                code, state = _req(base_url + "/api/scripts/jobs/" + job["job_id"])
+                if state.get("state") in ("done", "stopped"):
+                    break
+                time.sleep(2)
+    
+            assert state.get("state") == "done", state
+>           assert state["done"] == 2 and state["failed"] == 0, state
+E           AssertionError: {'id': 'j_d0858691ab', 'script_id': 's_f488695014', 'state': 'done', 'queue_pos': 0, ...}
+E           assert (0 == 2)
+
+tests\test_script_api.py:226: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_script_api.py::test_synth_job_lifecycle_and_concat - AssertionError: {'id': 'j_d0858691ab', 'script_id': 's_f488695014', 'state': 'done', 'queue_pos': 0, ...}
+assert (0 == 2)
+1 failed, 82 passed, 3 skipped in 86.37s (0:01:26)

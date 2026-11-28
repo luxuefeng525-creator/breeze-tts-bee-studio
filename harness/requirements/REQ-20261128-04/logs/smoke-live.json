@@ -1,0 +1,119 @@
+{
+  "base": "http://127.0.0.1:7861",
+  "items": [
+    {
+      "layer": "服务",
+      "name": "7861 面板",
+      "level": "PASS",
+      "detail": "200 5733B"
+    },
+    {
+      "layer": "服务",
+      "name": "7860 TTS",
+      "level": "PASS",
+      "detail": "200 {\"status\":\"ok\",\"sample_rate\":24000,\"backend\":\"faster\",\"loaded_model\":\"clone\",\"mo"
+    },
+    {
+      "layer": "服务",
+      "name": "8188 ComfyUI",
+      "level": "PASS",
+      "detail": "200"
+    },
+    {
+      "layer": "页面",
+      "name": "制声台",
+      "level": "PASS",
+      "detail": "/ 200 53004B"
+    },
+    {
+      "layer": "页面",
+      "name": "视频工作台",
+      "level": "PASS",
+      "detail": "/bee-studio.html 200 65536B"
+    },
+    {
+      "layer": "页面",
+      "name": "图片工坊",
+      "level": "PASS",
+      "detail": "/image-studio.html 200 57801B"
+    },
+    {
+      "layer": "页面",
+      "name": "视频超分",
+      "level": "PASS",
+      "detail": "/video-enhance.html 200 15963B"
+    },
+    {
+      "layer": "API",
+      "name": "音色列表",
+      "level": "PASS",
+      "detail": "/api/voices 200 5733B"
+    },
+    {
+      "layer": "API",
+      "name": "角色列表",
+      "level": "PASS",
+      "detail": "/api/roles 200 21091B"
+    },
+    {
+      "layer": "API",
+      "name": "历史记录",
+      "level": "PASS",
+      "detail": "/api/history 200 59111B"
+    },
+    {
+      "layer": "API",
+      "name": "运行状态",
+      "level": "PASS",
+      "detail": "/api/status 200 1098B"
+    },
+    {
+      "layer": "API",
+      "name": "TTS 模型",
+      "level": "PASS",
+      "detail": "/api/model 200 595B"
+    },
+    {
+      "layer": "API",
+      "name": "路由清单",
+      "level": "PASS",
+      "detail": "/api/routes 200 330B"
+    },
+    {
+      "layer": "API",
+      "name": "AI 模型",
+      "level": "PASS",
+      "detail": "/api/models 200 1592B"
+    },
+    {
+      "layer": "API",
+      "name": "剧本历史",
+      "level": "PASS",
+      "detail": "/api/scripts 200 5026B"
+    },
+    {
+      "layer": "API",
+      "name": "视频任务",
+      "level": "PASS",
+      "detail": "/api/bee/video/jobs 200 12670B"
+    },
+    {
+      "layer": "API(可选)",
+      "name": "Provider 列表",
+      "level": "PASS",
+      "detail": "/api/providers 200 2107B"
+    },
+    {
+      "layer": "API(可选)",
+      "name": "成本对比",
+      "level": "PASS",
+      "detail": "/api/cost/compare?resolution=720p&duration=5 200 1055B"
+    }
+  ],
+  "counts": {
+    "PASS": 18,
+    "WARN": 0,
+    "FAIL": 0
+  },
+  "ok": true
+}

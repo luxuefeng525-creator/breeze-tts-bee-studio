@@ -29,6 +29,8 @@ from pathlib import Path
 
 import requests
 
+from api.textclip import clip_reason
+
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
 COMFY_URL = (os.environ.get("BREEZE_COMFYUI_URL") or "http://127.0.0.1:8188").rstrip("/")
@@ -332,6 +334,6 @@ def _worker(jid: str, src: Path, info: dict, scale: int) -> None:
         except requests.RequestException:
             pass
     except Exception as e:  # 任何失败都要落到任务状态里，前端才知道为什么停
-        _set(jid, status="failed", error=str(e)[:400])
+        _set(jid, status="failed", error=clip_reason(e, 400))
     finally:
         shutil.rmtree(work, ignore_errors=True)

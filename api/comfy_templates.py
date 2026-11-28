@@ -18,6 +18,8 @@ from pathlib import Path
 
 import requests
 
+from api.textclip import clip_reason
+
 _INDEX_URLS = (
     "https://ghfast.top/https://raw.githubusercontent.com/"
     "Comfy-Org/workflow_templates/main/templates/index.json",
@@ -76,7 +78,7 @@ def _fetch(urls: tuple[str, ...], timeout: int = 45) -> bytes:
                 return r.content
             last = f"HTTP {r.status_code}"
         except requests.RequestException as e:
-            last = str(e)[:120]
+            last = clip_reason(e, 120)
     raise TemplateError(f"拉取模板失败（{last}）。请检查网络后重试。")
 
 
