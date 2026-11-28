@@ -163,6 +163,7 @@ def test_update_script_persists_raw_and_gap(base_url):
 
 
 # ---------------------------------------------------------------- 守卫
+@pytest.mark.real_tts
 def test_synth_rejects_unknown_role(base_url):
     if not _upstream_online(base_url):
         pytest.skip("上游 7860 不在线")
@@ -175,6 +176,7 @@ def test_synth_rejects_unknown_role(base_url):
         _req(base_url + "/api/scripts/" + s["id"], "DELETE")
 
 
+@pytest.mark.real_tts
 def test_synth_rejects_role_without_voice(base_url):
     if not _upstream_online(base_url):
         pytest.skip("上游 7860 不在线")
@@ -200,6 +202,7 @@ def test_synth_rejects_too_many_lines(base_url):
 
 
 # ---------------------------------------------------------------- 合成任务
+@pytest.mark.real_tts
 def test_synth_job_lifecycle_and_concat(base_url):
     if not _upstream_online(base_url):
         pytest.skip("上游 7860 不在线")
@@ -256,6 +259,7 @@ def test_synth_job_lifecycle_and_concat(base_url):
         _req(base_url + "/api/voices/" + voice["id"], "DELETE")
 
 
+@pytest.mark.real_tts
 def test_export_zip_contains_four_artifacts(base_url):
     if not _upstream_online(base_url):
         pytest.skip("上游 7860 不在线")
@@ -285,6 +289,7 @@ def test_export_zip_contains_four_artifacts(base_url):
         _req(base_url + "/api/voices/" + voice["id"], "DELETE")
 
 
+@pytest.mark.real_tts
 def test_delete_removes_audio_directory(base_url):
     if not _upstream_online(base_url):
         pytest.skip("上游 7860 不在线")
@@ -329,6 +334,7 @@ def test_voice_instruction_overrides_archetype(base_url):
         _req(base_url + "/api/voices/" + voice["id"], "DELETE")
 
 
+@pytest.mark.real_tts
 def test_resume_redoes_line_whose_text_changed(base_url):
     """改了一句台词后再合成，那一行必须重做，其余行才跳过。
 

@@ -274,6 +274,7 @@ def test_delete_refs_endpoint_clears_role_field(base_url):
     _req(base_url + "/api/roles/" + rid, "DELETE")
 
 
+@pytest.mark.real_tts
 def test_ref_upload_and_synthesize(base_url):
     """真实链路：上传参考音频→建 clone 音色→合成（需 7860 API 在线，否则跳过）。"""
     code, _ = _req(base_url + "/api/model")
@@ -322,6 +323,7 @@ def test_ref_upload_and_synthesize(base_url):
     _req(base_url + "/api/voices/" + vid, "DELETE")
 
 
+@pytest.mark.real_tts
 def test_design_voice_with_stale_ref_text_synthesizes(base_url):
     """回归：design 型音色残留 ref_text 时不该被当成「缺参考音频」拦掉。
 
@@ -359,6 +361,7 @@ def test_design_voice_with_stale_ref_text_synthesizes(base_url):
     _req(base_url + "/api/voices/" + vid, "DELETE")
 
 
+@pytest.mark.real_tts
 def test_clone_voice_cfg_is_clamped(base_url):
     """克隆音色（无指令）不支持 CFG：面板应自动钳到 1 并成功合成（回归：曾触发上游500）。"""
     code, _ = _req(base_url + "/api/model")
@@ -412,6 +415,7 @@ def _synth_req(base_url, text, tag):
     return tag, code, res
 
 
+@pytest.mark.real_tts
 def test_concurrent_synthesize_are_queued(base_url):
     """上游单并发：面板须内部排队，两个并发请求都应成功（回归：曾报 already running）。"""
     code, _ = _req(base_url + "/api/model")
@@ -436,6 +440,7 @@ def test_concurrent_synthesize_are_queued(base_url):
         assert res["duration"] > 0.3, (tag, res)
 
 
+@pytest.mark.real_tts
 def test_accent_upgrades_clone_to_direction(base_url):
     """克隆音色 + 口音指令 → 变为导向合成，cfg=4 应可用（回归：曾被钳到 1/报错）。"""
     code, _ = _req(base_url + "/api/model")
@@ -474,6 +479,7 @@ def test_accent_upgrades_clone_to_direction(base_url):
     _req(base_url + "/api/voices/" + vid, "DELETE")
 
 
+@pytest.mark.real_tts
 def test_accent_without_voice(base_url):
     """无音色 + 仅口音（作为指令）也应能合成。"""
     code, _ = _req(base_url + "/api/model")
@@ -512,6 +518,7 @@ def test_clone_create_requires_ref_text(base_url):
     _req(base_url + "/api/voices/" + vid, "DELETE")
 
 
+@pytest.mark.real_tts
 def test_synthesize_guard_for_unpaired_ref(base_url):
     """音色数据不完整（有音频没文稿）时，合成前拦截并点名音色（不发上游）。"""
     code, _ = _req(base_url + "/api/model")
@@ -542,6 +549,7 @@ def test_synthesize_guard_for_unpaired_ref(base_url):
     P._save("voices.json", items)
 
 
+@pytest.mark.real_tts
 def test_wav_output_is_normalized(base_url):
     """合成音频响度归一化（回归：曾只有约 10% 幅度，太小声）。"""
     code, _ = _req(base_url + "/api/model")
@@ -563,6 +571,7 @@ def test_wav_output_is_normalized(base_url):
     assert rms >= 4500, f"rms {rms:.0f} 太小声（应归一化到 ≥4500）"
 
 
+@pytest.mark.real_tts
 def test_instruction_used_returned(base_url):
     """响应须回报实际下发的指令（回归：用户不知道贵州话到底合成了什么口音）。"""
     code, _ = _req(base_url + "/api/model")
@@ -581,6 +590,7 @@ def test_instruction_used_returned(base_url):
     assert accent in (res.get("instruction_used") or ""), res
 
 
+@pytest.mark.real_tts
 def test_long_text_full_coverage(base_url):
     """长文本必须完整合成（回归：曾被误判截断；时长应与字数成比例）。"""
     code, _ = _req(base_url + "/api/model")
@@ -603,6 +613,7 @@ def test_long_text_full_coverage(base_url):
     assert res["duration"] <= n / 2.0, "时长异常偏长"
 
 
+@pytest.mark.real_tts
 def test_no_history_and_concat(base_url):
     """分段合成：no_history 不落历史，/api/concat 拼接后生成唯一历史条目。"""
     code, _ = _req(base_url + "/api/model")
@@ -660,6 +671,7 @@ def test_ref_audio_trim(base_url):
     _req(base_url + "/api/voices/" + vid, "DELETE")
 
 
+@pytest.mark.real_tts
 def test_emotion_merges_into_instruction(base_url):
     """情感/风格指令（经 accent 字段合并）应下发并解锁 CFG。"""
     code, _ = _req(base_url + "/api/model")
@@ -690,6 +702,7 @@ def test_resample_pcm_speed():
     assert abs(len(slow) / len(pcm) - 4 / 3) < 0.02
 
 
+@pytest.mark.real_tts
 def test_concat_with_gaps(base_url):
     """拼接支持段间停顿：总时长 = 各段之和 + gaps 之和。"""
     code, _ = _req(base_url + "/api/model")
@@ -716,6 +729,7 @@ def test_concat_with_gaps(base_url):
     assert abs(res["duration"] - (total + 0.6)) < 0.25, (res["duration"], total)
 
 
+@pytest.mark.real_tts
 def test_speed_field_shortens_audio(base_url):
     """API 语速参数：speed=1.5 的时长应明显短于 speed=1.0（同文本同种子）。"""
     code, _ = _req(base_url + "/api/model")
@@ -738,6 +752,7 @@ def test_speed_field_shortens_audio(base_url):
     assert durs["1.5"] < durs["1.0"] * 0.85, durs
 
 
+@pytest.mark.real_tts
 def test_default_mandarin_norm(base_url):
     """克隆音色默认应下发标准普通话规范（回归：曾默认继承参考音频口音）。"""
     code, _ = _req(base_url + "/api/model")
@@ -771,6 +786,7 @@ def test_default_mandarin_norm(base_url):
     _req(base_url + "/api/voices/" + vid, "DELETE")
 
 
+@pytest.mark.real_tts
 def test_accent_suppresses_norm(base_url):
     """显式选择方言口音时不叠加普通话规范（口音优先）。"""
     code, _ = _req(base_url + "/api/model")

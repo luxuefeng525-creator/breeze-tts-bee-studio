@@ -145,6 +145,7 @@ def test_dict_rejects_empty_reading(base_url):
 
 # ---------------------------------------------------------------- 合成链路
 
+@pytest.mark.real_tts
 def test_synthesize_uses_normalized_text(base_url):
     """norm=2 时，合成请求里带的文本应已是规范化后的读法。"""
     code, _ = _req(base_url + "/api/model")
@@ -202,6 +203,7 @@ def test_ref_upload_returns_quality_report(base_url):
 
 # ---------------------------------------------------------------- 并发与隔离
 
+@pytest.mark.real_tts
 def test_concurrent_history_appends_do_not_lose_entries(base_url):
     """并发追加历史不得丢条目（R2：跨进程/多线程读-改-写覆盖）。"""
     code, _ = _req(base_url + "/api/model")
@@ -236,6 +238,7 @@ def test_concurrent_history_appends_do_not_lose_entries(base_url):
     assert n1 == n0 + n, f"并发追加丢条目：{n0} -> {n1}（应为 {n0 + n}）"
 
 
+@pytest.mark.real_tts
 def test_test_data_does_not_touch_production_history(base_url):
     """测试写入必须落在临时目录，不得污染生产 data/history.json。"""
     import panel as P
@@ -255,58 +258,3 @@ def test_test_data_does_not_touch_production_history(base_url):
     after = prod.stat().st_mtime if prod.exists() else None
     assert before == after, "生产 history.json 被测试改动了"
 
-
-# ---------------------------------------------------------------- 并发与隔离
-
-def test_concurrent_history_appends_do_not_lose_entries(base_url):
-    """并发追加历史不得丢条目（R2：跨进程/多线程读-改-写覆盖）。"""
-    code, _ = _req(base_url + "/api/model")
-    if code != 200:
-        pytest.skip("API 7860 offline")
-
-    n0 = len(_req(base_url + "/api/history")[1])
-    n = 6
-    results = []
-
-    def one(i):
-        fd = uuid.uuid4().hex
-        body = (
-            f"--{fd}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n并发历史测试 {i}\r\n"
-            f"--{fd}\r\nContent-Disposition: form-data; name=\"instruction\"\r\n\r\n沉稳旁白\r\n"
-            f"--{fd}\r\nContent-Disposition: form-data; name=\"cfg_scale\"\r\n\r\n4\r\n"
-            f"--{fd}\r\nContent-Disposition: form-data; name=\"seed\"\r\n\r\n42\r\n"
-            f"--{fd}--\r\n"
-        ).encode()
-        code, res = _req(base_url + "/api/synthesize", "POST", body,
-                         f"multipart/form-data; boundary={fd}", timeout=300)
-        results.append(code)
-
-    threads = [threading.Thread(target=one, args=(i,)) for i in range(n)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=300)
-
-    assert all(c == 200 for c in results), results
-    n1 = len(_req(base_url + "/api/history")[1])
-    assert n1 == n0 + n, f"并发追加丢条目：{n0} -> {n1}（应为 {n0 + n}）"
-
-
-def test_test_data_does_not_touch_production_history(base_url):
-    """测试写入必须落在临时目录，不得污染生产 data/history.json。"""
-    import panel as P
-    # 本模块的 fixture 已把 P.DATA 指向临时目录
-    assert P.DATA.name != "data" or P.DATA.parent.name != "data", P.DATA
-    prod = P.ROOT / "data" / "history.json"
-    before = prod.stat().st_mtime if prod.exists() else None
-    n0 = len(_req(base_url + "/api/history")[1])
-    fd = uuid.uuid4().hex
-    body = (
-        f"--{fd}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n隔离测试\r\n"
-        f"--{fd}\r\nContent-Disposition: form-data; name=\"instruction\"\r\n\r\n沉稳旁白\r\n"
-        f"--{fd}--\r\n"
-    ).encode()
-    _req(base_url + "/api/synthesize", "POST", body,
-         f"multipart/form-data; boundary={fd}", timeout=300)
-    after = prod.stat().st_mtime if prod.exists() else None
-    assert before == after, "生产 history.json 被测试改动了"

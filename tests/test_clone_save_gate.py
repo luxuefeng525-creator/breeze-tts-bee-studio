@@ -149,6 +149,7 @@ def test_design_voice_needs_no_transcript(base_url):
 
 # ---------------------------------------------------------------- 占位符守卫
 
+@pytest.mark.real_tts
 def test_placeholder_transcript_blocks_synthesis(base_url):
     """占位符文稿必须在合成前被点名拦截（否则克隆静默劣化，表现为"不像"）。"""
     code, res = _req(base_url + "/api/voices", "POST", json.dumps({
@@ -185,6 +186,7 @@ def _multipart_fields(fields):
     return "".join(parts).encode(), f"multipart/form-data; boundary={b}"
 
 
+@pytest.mark.real_tts
 def test_role_without_voice_is_rejected(base_url):
     """角色没绑音色时必须明确拒绝，不能静默回落到默认发音人。
 

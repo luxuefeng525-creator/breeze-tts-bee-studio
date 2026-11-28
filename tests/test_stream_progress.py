@@ -68,6 +68,7 @@ def _post_stream(base_url, text, save_as):
         return e.code, b"", {}
 
 
+@pytest.mark.real_tts
 def test_stream_endpoint_streams_pcm_bytes(base_url):
     """流式端点返回的是 PCM s16le 字节（前端据此算真实字节级进度）。"""
     code, _ = _req_model(base_url)
@@ -81,6 +82,7 @@ def test_stream_endpoint_streams_pcm_bytes(base_url):
     assert len(data) % 2 == 0, "PCM 必须是偶数字节"
 
 
+@pytest.mark.real_tts
 def test_stream_endpoint_saves_file_for_concat(base_url):
     """save_as 指定的文件必须落盘，供 /api/concat 合并。"""
     code, _ = _req_model(base_url)
@@ -97,6 +99,7 @@ def test_stream_endpoint_saves_file_for_concat(base_url):
     assert len(raw) - 44 == len(data), (len(raw), len(data))
 
 
+@pytest.mark.real_tts
 def test_concat_merges_segments_into_one_history(base_url):
     """多段合并成单文件，且只落一条历史。"""
     code, _ = _req_model(base_url)

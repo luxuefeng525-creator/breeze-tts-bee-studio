@@ -104,6 +104,7 @@ def _blocking_duration(base_url, text: str, **extra) -> float:
         raise
 
 
+@pytest.mark.real_tts
 def test_instruction_not_duplicated_between_paths(base_url):
     """流式与非流式对同一文本/参数必须生成等长音频。
 
@@ -144,6 +145,7 @@ def _blocking_json(base_url, text: str, **extra) -> dict:
         raise
 
 
+@pytest.mark.real_tts
 def test_norm_applied_on_blocking_path(base_url):
     """非流式路由也必须应用 norm=2（回归：曾漏接线，规范化静默不生效）。
 
