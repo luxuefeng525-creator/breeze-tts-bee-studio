@@ -2719,18 +2719,35 @@ function ensureCancelButton(preview, jobId, shot, card) {
 async function cancelVideoJob(jobId, shot, card) {
   if (!jobId) return false;
   if (!confirm('停止这一镜的生成？\n\n排队中的任务会从队列移除；正在跑的会被中断，已出的进度作废。')) return false;
+  // 先落标记：轮询线程下一轮看到就退出，不会在我们等 interrupt 生效时把界面改回「已停止」
+  shot._videoCanceled = true;
+  shot._videoCanceling = true;
+  const preview = card && card.querySelector('.shot-preview');
   try {
     await apiBT('/api/video/cancel/' + jobId, { method: 'POST' });
-    shot._videoCanceled = true;
-    const preview = card && card.querySelector('.shot-preview');
-    if (preview) preview.innerHTML = '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>';
-    setShotGenerating(card, false);
-    showToast('⏹ 已停止这一镜的生成', 'info');
-    return true;
   } catch (e) {
+    shot._videoCanceled = false;
+    shot._videoCanceling = false;
     showToast('取消失败：' + (e.message || '网络错误'), 'error');
     return false;
   }
+  // ComfyUI 的 interrupt 只在当前采样步结束时生效（720p 实测要等约 4 分钟）。
+  // 队列里还有它就继续说「正在停止」，别提前几秒/几分钟报「已停止」。
+  if (preview) preview.innerHTML = '<div class="gen-fail">正在停止 · 等当前采样步结束</div>';
+  showToast('⏹ 正在停止这一镜，等当前采样步结束', 'info');
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15 * 60 * 1000) {
+    await new Promise(r => setTimeout(r, 2000));
+    let p;
+    try { p = await apiBT('/api/video/poll/' + jobId); } catch { continue; }
+    const qs = (p.queue && p.queue.state) || '';
+    if (qs !== 'running' && qs !== 'queued') break;
+  }
+  shot._videoCanceling = false;
+  if (preview) preview.innerHTML = '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>';
+  setShotGenerating(card, false);
+  showToast('⏹ 已停止这一镜的生成', 'info');
+  return true;
 }
 
 // 进度条只长在镜头卡的图片区：刷新或切回项目后，把仍在跑的任务画回它自己的卡片，
@@ -5678,6 +5695,7 @@ async function generateVideo(shotId, cardEl) {
   showToast(`🎬 调用 ${PROV_LABEL[shot.provider] || shot.provider} 生成画面（${shot.res} · ${shot.duration}s）...`, 'info');
   // 提交期间锁住这个镜头卡：连点两下会建两个任务，白烧一次显卡
   shot._videoCanceled = false;
+  shot._videoCanceling = false;
   setShotGenerating(genCard, true);
 
   // 2. 发起任务（时长吸附到模型支持的档位）
@@ -5761,6 +5779,8 @@ async function generateVideo(shotId, cardEl) {
         lastCost = poll.actual_cost || 0;
         break;
       } else if (poll.status === 'failed') {
+        // 停止流程在自己收尾（等 ComfyUI 队列真空），这里不抢文案、不提前解锁
+        if (shot._videoCanceling) return false;
         if (String(poll.error || '').includes('已取消') || shot._videoCanceled) {
           showToast('⏹ 这一镜已停止生成', 'info');
           preview.innerHTML = '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>';

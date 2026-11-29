@@ -1040,3 +1040,29 @@ interrupt 只在当前采样步结束时生效，720p / 121 帧单步耗时长�
 | ComfyUI 侧证据 | `GET /history/{job}` | `execution_interrupted` @ node 8 (KSampler)，`completed=false` |
 | 半截产物 | `data/videos` + ComfyUI output 目录 | 0 个新文件 |
 | 停止延迟（720p） | 停掉占卡任务并计时 | 约 4.5 分钟后队列才空，期间 GPU 仍 99% |
+
+## 40. 停止生成文案：正在停止 → 已停止（2026-11-30）
+
+用户原话：「按建议修改文案」。
+
+问题：§39 实测 ComfyUI 的 interrupt 只在当前采样步结束时生效（720p 要等约 4.5 分钟），
+但旧实现点完「停止生成」立刻把预览改成「已停止」并解锁按钮 —— 界面报停，显卡还在跑。
+
+1. `cancelVideoJob`：先落 `_videoCanceled` / `_videoCanceling` 再发请求；成功后预览
+   显示「正在停止 · 等当前采样步结束」，按钮保持「⏳ 生成中…」禁用；每 2 秒查一次
+   `poll.queue.state`，等 ComfyUI 队列里真的没了才改口「已停止」并解锁（15 分钟兜底）。
+2. `generateVideo` 的 failed 分支：`_videoCanceling` 时直接返回，不抢文案、不提前解锁。
+3. `GET /api/video/poll`：comfyui 任务不再按 `status == running` 才回传 `queue`；
+   取消后状态已是 failed，没有队列字段前端就无法判断何时真停。
+
+真实浏览器验证（1440×900，真任务）：
+
+| 时点 | 观察 |
+|---|---|
+| 采样 2/20 时点停止 → 确认 | 预览「正在停止 · 等当前采样步结束」；按钮 `⏳ 生成中…` `disabled=true`；toast「正在停止这一镜，等当前采样步结束」 |
+| 2 秒后 | 预览「已停止，点「生成画面」可重新开始」；按钮恢复 `② 生成画面 · 480p · 免费` `disabled=false` |
+| 服务端 | job `failed / 已取消（用户手动停止）`，`queue={}`；ComfyUI `/queue` run=0 |
+| 截图 | `visual/understandable-ui/cancel-stopping-1440x900.png`、`cancel-stopped-1440x900.png` |
+| 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_comfyui_provider.py -q` → 61 passed |
+| 全量回归 | `pytest -q` → 730 passed / 32 deselected（171.38s） |
+

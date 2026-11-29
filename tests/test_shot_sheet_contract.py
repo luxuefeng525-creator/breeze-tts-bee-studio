@@ -379,9 +379,17 @@ def test_shot_card_has_generation_protection_and_cancel() -> None:
     assert "/api/video/cancel/" in SRC
     # 取消后不能当失败处理
     assert "includes('已取消')" in SRC
+    # 停止不是瞬时：interrupt 只在一个采样步结束后生效，界面先「正在停止」，
+    # 等 ComfyUI 队列里真没了才改口「已停止」（2026-11-30 实测 720p 要等约 4 分钟）
+    assert "正在停止" in SRC
+    assert "_videoCanceling" in SRC
+    assert "p.queue && p.queue.state" in SRC
     router = (HTML.resolve().parents[1] / "api" / "router.py").read_text(encoding="utf-8")
     assert '"api", "video", "cancel"' in router
     assert "_CANCELED" in router
+    # 轮询接口对 failed 的任务也要回传队列，否则前端无法判断何时真停
+    assert 'job["queue"] = queue_state(job_id)' in router
+    assert 'if job.get("status") == "running":\n                    job["queue"]' not in router
 
 
 def test_production_pipeline_and_upload_entry_exist() -> None:

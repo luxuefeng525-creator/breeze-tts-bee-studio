@@ -1261,8 +1261,9 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
                 )
                 ensure_progress_ws()          # 面板重启后也能接回进度
                 job["progress"] = read_progress(job_id)
-                if job.get("status") == "running":
-                    job["queue"] = queue_state(job_id)
+                # 已取消（failed）也要带上队列：interrupt 只在当前采样步结束才生效，
+                # 前端靠 queue.state 判断「还在停」，等到真出队才改口「已停止」。
+                job["queue"] = queue_state(job_id)
             except Exception:
                 job["progress"] = {}
         _video_job_write(job)
