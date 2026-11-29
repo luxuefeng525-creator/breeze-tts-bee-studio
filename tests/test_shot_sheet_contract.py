@@ -1,0 +1,227 @@
+# coding: utf-8
+"""逐镜清单工作台 · 切片 A 的静态守卫（REQ-20261129-01）。
+
+只证明「入口、字段与落库链路还在」，不启浏览器：
+- 中栏有「镜头墙 / 清单表」分段与容器；
+- 起止时间由 computeShotTimes 统一计算；
+- 保存载荷包含清单字段，避免刷新后丢数据。
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+HTML = Path(__file__).resolve().parents[1] / "web" / "bee-studio.html"
+SRC = HTML.read_text(encoding="utf-8")
+
+
+def test_center_view_switch_exists() -> None:
+    assert 'id="centerViewSeg"' in SRC
+    assert 'data-view="wall"' in SRC
+    assert 'data-view="sheet"' in SRC
+    assert 'id="shotSheet"' in SRC
+
+
+def test_shot_times_recomputed_in_one_place() -> None:
+    assert "function computeShotTimes(" in SRC
+    # 加载后与切换视图后都要重算，避免读回旧值
+    assert "loaded.forEach(computeShotTimes)" in SRC
+    assert "function renderShotSheet(" in SRC
+
+
+def test_sheet_columns_cover_doc_requirements() -> None:
+    for col in ("起-止", "时长", "画面描述", "配音", "语气", "画面大字", "心色", "首帧", "自检", "画面"):
+        # 表头允许带 title 等属性（如「心色」的仅记录说明）
+        assert re.search(rf"<th[^>]*>{re.escape(col)}</th>", SRC), f"清单表缺少列：{col}"
+
+
+def test_new_fields_are_persisted() -> None:
+    for key in ("version", "start_sec", "end_sec", "caption",
+                "emotion_color", "checklist", "first_frame_status",
+                "first_frame_url", "priority"):
+        assert f"{key}:" in SRC, f"保存载荷缺少字段：{key}"
+
+
+def test_first_frame_review_gate_exists() -> None:
+    # 三态与闸门：未通过不许出片，批量也跳过
+    assert "function firstFrameRole(" in SRC
+    assert "function ffStatusOf(" in SRC
+    assert "先审首帧：通过后才允许生成画面" in SRC
+    assert "镜首帧未通过，已跳过" in SRC
+    assert 'id="ffModal"' in SRC
+    assert 'id="ffApprove"' in SRC and 'id="ffReject"' in SRC
+
+
+def test_shot_checklist_gate_exists() -> None:
+    # 逐镜自检：可增删勾选；未勾完不许导出；重新出片后自检失效
+    assert "function renderChecklist(" in SRC
+    assert 'id="ckList"' in SRC and 'id="ckAddBtn"' in SRC
+    assert "镜自检未勾完，先复检再导出" in SRC
+    assert "画面已更新，自检项已重置，请复检" in SRC
+    assert "ck-badge" in SRC
+
+
+def test_caption_rule_and_export_exist() -> None:
+    # 屏幕大字：12 字上限、一键拆行、SRT 导出入口
+    assert "const CAPTION_MAX = 12" in SRC
+    assert "function splitCaption(" in SRC
+    assert 'id="capCount"' in SRC and 'id="capSplitBtn"' in SRC
+    assert "/api/bee/captions/" in SRC
+    assert 'id="exportCaptionsBtn"' in SRC
+
+
+def test_first_screen_does_not_wait_for_other_loaders() -> None:
+    # 项目列表必须先加载，不能再被模型/音色等加载器串住
+    assert "projectsLoaded" in SRC
+    assert "加载项目中…" in SRC
+    idx_sync = SRC.index("syncProjectsFromDB();")
+    idx_models = SRC.index("loadAllModels()")
+    assert idx_sync < idx_models, "syncProjectsFromDB 必须先于 loadAllModels 启动"
+
+
+def test_ab_versions_and_platform_preset_exist() -> None:
+    assert 'id="versionSeg"' in SRC and 'id="copyVersionBtn"' in SRC
+    assert "function switchProjectVersion(" in SRC
+    assert "function copyVersionTo(" in SRC
+    assert "function applyPlatformPreset(" in SRC
+    assert 'id="platformModal"' in SRC and 'id="platformChip"' in SRC
+    # 两版必须一起落库，否则切版后另一版丢镜头
+    assert "...(proj.versions.A || []), ...(proj.versions.B || [])" in SRC
+    # 单镜 3 秒上限提示
+    assert "镜超 3s" in SRC
+
+
+def test_multi_role_voice_sync_and_priority_exist() -> None:
+    # 多角色：主角色仍是 lead 槽；换角色必须把首帧打回待审，否则旧图还在
+    assert 'id="shotRoleSel"' in SRC and 'id="shotRoleHint"' in SRC
+    assert "function renderShotRole(" in SRC
+    assert "function syncLeadSlot(" in SRC
+    assert "syncLeadSlot(shot, rid); shot.first_frame_status = 'pending'" in SRC
+    # 配音：角色默认音色可一键采用
+    assert 'id="voiceHint"' in SRC and "function renderVoiceHint(" in SRC
+    assert "useRoleVoice" in SRC
+    # 音画同步：配音实际时长 vs 镜头时长
+    assert 'id="avSyncHint"' in SRC and "function renderAvSync(" in SRC
+    # 出片优先级：批量出片按 priority 升序
+    assert 'id="shotPriority"' in SRC
+    assert "(a.priority || 999) - (b.priority || 999)" in SRC
+
+
+def test_publish_metrics_endpoints_exist() -> None:
+    # 发布与指标：入口 + 两版指标落库 + 字幕下载
+    assert 'id="pubSave"' in SRC and 'id="pubSummary"' in SRC
+    assert "function renderPublish(" in SRC
+    router = (HTML.resolve().parents[1] / "api" / "router.py").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS ab_metrics" in router
+    assert "/api/bee/metrics/" in router
+    assert "def _captions_text(" in router
+
+
+def test_target_duration_and_trim_exist() -> None:
+    """R-05：目标总时长（18/25/自定义）+ 入片隐藏 + 砍尾重排。"""
+    # 目标按时长档位展示与切换
+    assert "function getTargetDuration(" in SRC
+    assert "function setTargetDuration(" in SRC
+    assert 'data-target="18"' in SRC and 'data-target="25"' in SRC
+    # 隐藏镜头不占时间轴：computeShotTimes 要跳过 hidden
+    assert "if (s.hidden) { s.start_sec = null; s.end_sec = null; return; }" in SRC
+    # 清单表有入片列与勾选
+    assert 'data-action="inc"' in SRC
+    assert '<th>入片</th>' in SRC
+    # 均分与砍尾
+    assert "function distributeDurations(" in SRC
+    assert "function trimToTarget(" in SRC
+    assert 'data-action="trim"' in SRC and 'data-action="distribute"' in SRC
+    # 导出/批量生成必须跳过隐藏镜头
+    assert "!s.hidden && (s.videoReady || s.audioUrl || s.prompt)" in SRC
+    assert "!s.hidden && !s.videoReady" in SRC
+
+
+def test_g01_g04_still_gen_and_export_specs_exist() -> None:
+    """G-01 首帧静帧生成 / G-02 导出规格 / G-03 转场 / G-04 ASS / G-09 差值。"""
+    root = HTML.resolve().parents[1]
+    router = (root / "api" / "router.py").read_text(encoding="utf-8")
+    ff = (root / "video_pipeline" / "ffmpeg_export.py").read_text(encoding="utf-8")
+    # G-01：按镜出静帧，服务端解析角色参考图
+    assert 'parts[2] == "first-frame"' in router
+    assert "function genFirstFrame(" in SRC
+    assert "/api/bee/first-frame/" in SRC
+    # G-02/G-03：规格与转场透传
+    assert "resolution: exportRes" in SRC and "fade: 0.3" in SRC
+    assert "def _size_for(" in ff and "xfade" not in ff  # 用淡入淡出而非 xfade
+    assert "fade=t=in" in ff
+    # G-04：烧录用屏幕大字 + ASS 样式
+    assert "subtitle: s.caption || ''" in SRC
+    assert "def build_ass(" in ff
+    assert "subtitles=subtitles.ass" in ff
+    # G-09：两版差值
+    assert "B−A：" in SRC
+
+
+def test_g06_g10_params_are_labeled_honestly() -> None:
+    """G-06 运镜 / G-10 fidelity：本地没有参数，必须标「仅记录 / 不支持」。"""
+    assert "fidelity: 'high'" in SRC
+    assert "运镜" in SRC and "仅记录" in SRC
+    assert "参考图保真度" in SRC and "本地不支持" in SRC
+    assert "input_fidelity=high" in SRC
+    assert "不会伪造给 ComfyUI" in SRC
+
+
+def test_g08_emotion_color_is_hint_only() -> None:
+    """G-08 心色：只作人工检查提示，不伪造调色能力。"""
+    assert "心色仅作人工检查提示" in SRC
+    assert 'title="仅作人工检查提示，不参与生成或导出调色"' in SRC
+
+
+def test_anchor_chain_and_audio_controls_exist() -> None:
+    """人物一致性：首帧锚点 + 末帧接续；G-05/G-07：语速与环境音。"""
+    root = HTML.resolve().parents[1]
+    router = (root / "api" / "router.py").read_text(encoding="utf-8")
+    ff = (root / "video_pipeline" / "ffmpeg_export.py").read_text(encoding="utf-8")
+    # 出片锚点：审过的首帧优先于角色参考图
+    assert "function firstFrameAnchor(" in SRC
+    assert "function ffNeedsReview(" in SRC
+    assert "image_path: stillPath" in SRC
+    # 段间连续：出片后取末帧；下一镜可接上一镜末帧
+    assert "function captureLastFrame(" in SRC
+    assert 'data-ff="chain-prev"' in SRC
+    assert 'parts[2] == "last-frame"' in router
+    # G-05/G-07 入口与透传
+    assert 'id="platformSpeed"' in SRC and 'id="platformAmbient"' in SRC
+    assert "voice_speed: exportSpeed" in SRC and "ambient: exportAmbient" in SRC
+    assert "speed=voice_speed" in ff and "def build_ambient(" in ff
+    # 视频 URL 必须能映射回本地文件，否则导出是黑屏
+    assert '("/api/videos/", "videos")' in router
+
+
+def test_lock_sentence_and_unified_negative_exist() -> None:
+    """人物一致性：项目级角色锁定句 + 统一负面词，出图/出片共用。"""
+    root = HTML.resolve().parents[1]
+    router = (root / "api" / "router.py").read_text(encoding="utf-8")
+    comfy = (root / "api" / "providers" / "comfyui.py").read_text(encoding="utf-8")
+    assert "function buildShotPrompt(" in SRC
+    assert "function getLockSentence(" in SRC and "function getNegativePrompt(" in SRC
+    assert 'id="platformLock"' in SRC and 'id="platformNeg"' in SRC
+    # 出片与静帧都要走统一 prompt / 负面词
+    assert "prompt: buildShotPrompt(project, shot) || shot.title" in SRC
+    assert SRC.count("negative: getNegativePrompt(project)") >= 2
+    # 后端负面词透传到本地工作流
+    assert 'str(body.get("negative", "") or "")' in router
+    assert "req.negative or _NEGATIVE" in comfy
+
+
+def test_production_pipeline_and_upload_entry_exist() -> None:
+    """制作流水线：六步 + 下一步 CTA；定妆图上传入口不能再藏起来。"""
+    assert 'id="pipeNext"' in SRC
+    assert "function renderPipeline(" in SRC
+    assert SRC.count("data-step=") >= 6
+    assert "renderPipeline();" in SRC
+    # 上传入口：镜头面板 + 角色库每个角色
+    assert 'id="uploadRoleImgBtn"' in SRC
+    assert "function uploadRoleReference(" in SRC
+    assert "function ensureProjectRole(" in SRC
+    assert 'data-act="upload"' in SRC
+    # 点「下一步」要能滚到上传按钮，而不是滚到面板底部
+    assert "function scrollInspectorTo(" in SRC
+    assert "scrollInspectorTo('#uploadRoleImgBtn')" in SRC
+

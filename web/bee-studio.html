@@ -109,9 +109,9 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   overflow: hidden !important;
   box-sizing: border-box !important;
 }
-.sidebar-left   { grid-area: left;   border-right: 1px solid var(--border); background: var(--panel); display:flex; flex-direction:column; min-height:0; }
+.sidebar-left   { grid-area: left;   border-right: 1px solid var(--border); background: var(--panel); display:flex; flex-direction:column; min-height:0; min-width:0; }
 .main-center    { grid-area: center; display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; background: var(--bg); }
-.sidebar-right  { grid-area: right;  border-left: 1px solid var(--border); background: var(--panel); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.sidebar-right  { grid-area: right;  border-left: 1px solid var(--border); background: var(--panel); display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
 .timeline-bar   { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid var(--border); background: var(--panel); display:flex; align-items:stretch; min-height:0; }
 
 @media (max-width: 1200px) {
@@ -537,6 +537,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 
 /* R-05：目标总时长 / 砍段重排 */
 .shot-sheet .ss-head-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.shot-sheet .ss-head-note { margin-top: 4px; font-size: var(--font-xs); color: var(--text-faint); }
 .shot-sheet .ss-target-box { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .shot-sheet .ss-tbtn {
   padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -571,6 +572,18 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 .ck-item.done .ck-text { color: var(--text-muted); text-decoration: line-through; }
 .ck-item .ck-del { border: 0; background: none; color: var(--text-muted); cursor: pointer; padding: 0 2px; }
 .ck-empty { color: var(--text-muted); font-size: var(--font-sm); }
+/* G-06/G-10：把「生效 / 仅记录 / 不支持」说清楚，避免用户以为运镜和 fidelity 已生效 */
+.param-status { display:flex; flex-direction:column; gap:4px; margin-top:4px; }
+.param-status > div {
+  display:flex; align-items:center; gap:8px; font-size:var(--font-xs);
+  padding:4px 6px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm);
+  background:var(--panel-2);
+}
+.param-status span { flex:1; min-width:0; color:var(--text-muted); }
+.param-status b { font-weight:600; white-space:nowrap; }
+.param-status em { font-style:normal; padding:1px 6px; border-radius:var(--radius-pill); white-space:nowrap; }
+.param-status em.ok { color:var(--success); background:rgba(76,175,80,.12); }
+.param-status em.muted { color:var(--text-faint); background:var(--panel); }
 .ck-add { display: flex; gap: 6px; margin-top: 6px; }
 .ck-add input { flex: 1; }
 .ff-badge.approved { color: var(--success); border-color: rgba(76,175,80,.45); background: rgba(76,175,80,.12); }
@@ -794,6 +807,8 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   max-height: 260px;
   overflow-y: auto;
 }
+/* 手机宽度两列音色卡会挤出视口，直接单列 */
+@media (max-width: 520px) { .voice-grid { grid-template-columns: 1fr; } }
 .voice-card {
   background: var(--panel-2);
   border: 1px solid var(--border-subtle);
@@ -823,11 +838,12 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 }
 .voice-card.empty { grid-column: 1/-1; text-align: center; padding: var(--space-5); color: var(--text-faint); font-size: var(--font-sm); }
 
-.role-list { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-1); }
+.role-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-1); }
 .role-item {
   background: var(--panel-2); border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md); padding: var(--space-2) var(--space-2); cursor: pointer;
-  display: flex; align-items: center; gap: var(--space-2); transition: all .15s;
+  display: flex; align-items: center; flex-wrap: wrap; row-gap: var(--space-1);
+  gap: var(--space-2); transition: all .15s;
 }
 .role-item:hover { border-color: var(--primary); }
 .role-item .ri-avatar {
@@ -835,8 +851,19 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   background: linear-gradient(135deg, var(--primary), var(--accent));
   display: grid; place-items: center; color: #2a1a00; font-size: var(--font-base); font-weight: 700; flex-shrink: 0;
 }
-.role-item .ri-body { flex: 1; min-width: 0; }
-.role-item .ri-name { font-size: var(--font-sm); font-weight: 600; }
+/* 320px 侧栏放不下「名字 + 5 个操作」：名字独占第一行，操作落到第二行 */
+.role-item .ri-body { flex: 1 1 calc(100% - 40px); min-width: 0; }
+.role-item .ri-name {
+  font-size: var(--font-sm); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.role-item .ri-actions {
+  flex: 1 1 100%; display: flex; justify-content: flex-end;
+  gap: var(--space-1); min-width: 0;
+}
+/* 批量模式没有操作按钮，保持单行 */
+.role-item.batch { flex-wrap: nowrap; }
+.role-item.batch .ri-body { flex: 1 1 auto; }
 .role-item .ri-desc { font-size: var(--font-xs); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .role-item.empty { text-align: center; padding: var(--space-5); color: var(--text-faint); font-size: var(--font-sm); }
 /* 角色卡上的「用作首帧」：复用 btn 的 token，不自造配色；禁用态说明原因 */
@@ -849,6 +876,15 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 .role-item .ri-action:disabled { opacity: .45; cursor: not-allowed; }
 /* 用 --on-primary 而不是写死白字：暗色主题的 --primary 是亮金，白字压不住 */
 .role-item .ri-action.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+/* P2：角色库搜索 / 批量删除 / 新建 */
+.role-toolbar { display:flex; gap:var(--space-1); margin:0 var(--space-2) var(--space-2); }
+.role-toolbar input { flex:1; min-width:0; font-size:var(--font-xs); padding:4px 8px; }
+.role-batch-bar { display:flex; align-items:center; gap:var(--space-1); margin:0 var(--space-2) var(--space-2); }
+/* .btn-xs 的 display 会覆盖 hidden 的 UA 样式，批量外的「全选/删除」必须真正藏起来 */
+.role-batch-bar [hidden] { display:none !important; }
+.role-batch-count { flex:1; min-width:0; font-size:var(--font-xs); color:var(--text-muted); }
+.role-item .ri-check { width:14px; height:14px; flex-shrink:0; accent-color:var(--primary); cursor:pointer; }
+.role-item.on { border-color:var(--primary); background:var(--primary-soft); }
 /* 镜头卡 prompt 旁的参考缩略图回显 */
 .sp-ref {
   display: flex; align-items: center; gap: var(--space-2);
@@ -1380,7 +1416,11 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   box-shadow: 0 20px 60px rgba(0,0,0,.4);
   width: 100%; max-width: 460px;
   overflow: hidden;
+  /* 弹层内容变高时不能把标题/底部按钮挤出视口 */
+  max-height: calc(100vh - 2 * var(--space-5));
+  display: flex; flex-direction: column;
 }
+.modal-head, .modal-foot { flex-shrink: 0; }
 .modal-head {
   padding: var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border);
@@ -1389,7 +1429,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 .modal-head h2 { font-size: var(--font-lg); font-weight: 700; }
 .modal-close { font-size: var(--font-lg); color: var(--text-muted); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); }
 .modal-close:hover { background: var(--panel-2); color: var(--text); }
-.modal-body { padding: var(--space-5); display:flex; flex-direction:column; gap: var(--space-3); }
+.modal-body { padding: var(--space-5); display:flex; flex-direction:column; gap: var(--space-3); overflow-y:auto; min-height:0; }
 .modal-foot {
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border);
@@ -1758,6 +1798,16 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
       <!-- 角色库（原产品 /api/roles） -->
       <section class="inspector-section">
         <h3>🎭 角色库 <span class="hint" id="roleCount">加载中...</span></h3>
+        <div class="role-toolbar">
+          <input id="roleSearch" type="search" placeholder="搜索角色名 / 原型 / 音色" autocomplete="off" />
+          <button class="btn-xs accent" id="roleAddBtn" type="button" title="新建角色">＋ 新建</button>
+        </div>
+        <div class="role-batch-bar">
+          <button class="btn-xs" id="roleBatchToggle" type="button">批量</button>
+          <span class="role-batch-count" id="roleBatchCount"></span>
+          <button class="btn-xs" id="roleBatchSelectAll" type="button" hidden>全选</button>
+          <button class="btn-xs danger" id="roleBatchDelete" type="button" hidden disabled>删除</button>
+        </div>
         <div class="role-list" id="roleList">
           <!-- 动态渲染 -->
         </div>
@@ -2573,6 +2623,7 @@ function renderShotSheet() {
           Math.abs(diff) < 0.05 ? '正好' : (diff > 0 ? `超 ${diff.toFixed(1)}s` : `差 ${(0 - diff).toFixed(1)}s`)}</em>
       </span>
     </div>
+    <div class="ss-head-note">心色仅作人工检查提示，不参与生成或导出调色（G-08）</div>
   </div>
     <table>
       <colgroup>
@@ -2580,7 +2631,7 @@ function renderShotSheet() {
         <col style="width:132px" /><col style="width:60px" /><col style="width:110px" />
         <col style="width:56px" /><col style="width:60px" /><col style="width:52px" /><col style="width:56px" /><col style="width:44px" />
       </colgroup>
-      <thead><tr><th>#</th><th>入片</th><th>起-止</th><th>时长</th><th>画面描述</th><th>配音</th><th>语气</th><th>画面大字</th><th>心色</th><th>首帧</th><th>自检</th><th>连续性</th><th>画面</th></tr></thead>
+      <thead><tr><th>#</th><th>入片</th><th>起-止</th><th>时长</th><th>画面描述</th><th>配音</th><th>语气</th><th>画面大字</th><th title="仅作人工检查提示，不参与生成或导出调色">心色</th><th>首帧</th><th>自检</th><th>连续性</th><th>画面</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 
@@ -2874,7 +2925,8 @@ function uploadRoleReference(roleId, bindShot) {
 }
 
 // -------------------------- A/B 版本与平台预设（REQ-20261129-01 切片 E） --------------------------
-const PLATFORM_FIXED = { ratio: '16:9', fps: 30, bgm: false, audio: '仅环境音', motion: '极缓推进', dynamic: '低', speed: 1, ambient: true };
+// fidelity 对应源文档的 input_fidelity=high：本地引擎没有这个参数，只记录在预设里
+const PLATFORM_FIXED = { ratio: '16:9', fps: 30, bgm: false, audio: '仅环境音', motion: '极缓推进', dynamic: '低', fidelity: 'high', speed: 1, ambient: true };
 function _platKey(pid) { return 'bee-plat-' + pid; }
 
 // -------------------------- 角色锁定句 / 统一负面词（人物一致性） --------------------------
@@ -6658,10 +6710,31 @@ function bindRoleToShot(rid) {
 // 角色库以前只能建不能改，重名 7 个「小蜜」也没法区分。这里补上改名与删除，
 // 删除时把本片引用它的镜头一起解绑，避免下拉里残留「原角色已删除」。
 let _renameRoleId = null;
+let _roleModalMode = 'rename';   // rename | create
+
+function _populateRoleCreateOptions() {
+  const arch = $('#roleArchInput');
+  if (arch && arch.options.length === 0) {
+    arch.innerHTML = Object.entries(BT_ARCH_LABEL).map(([k, v]) =>
+      `<option value="${escapeHtml(k)}">${escapeHtml(v || '自定义')}</option>`).join('');
+    // 新建角色默认「自定义」，不要默认成旁白
+    arch.value = 'custom';
+  }
+  const voice = $('#roleVoiceInput');
+  if (voice && voice.options.length <= 1) {
+    voice.innerHTML = '<option value="">默认（稍后设置）</option>'
+      + allVoices.map(v =>
+        `<option value="${escapeHtml(v.id)}">${escapeHtml(v.name)}</option>`).join('');
+  }
+}
 
 function openRoleRename(role) {
   if (!role) return;
+  _roleModalMode = 'rename';
   _renameRoleId = role.id;
+  const title = $('#roleModalTitle');
+  if (title) title.textContent = '✎ 重命名角色';
+  $('#roleCreateFields')?.style.setProperty('display', 'none');
   const input = $('#roleNameInput');
   if (input) input.value = role.name || '';
   $('#roleModal')?.classList.add('open');
@@ -6669,17 +6742,51 @@ function openRoleRename(role) {
   setTimeout(() => { input?.focus(); input?.select(); }, 30);
 }
 
+function openRoleCreate() {
+  _roleModalMode = 'create';
+  _renameRoleId = null;
+  const title = $('#roleModalTitle');
+  if (title) title.textContent = '＋ 新建角色';
+  $('#roleCreateFields')?.style.setProperty('display', '');
+  _populateRoleCreateOptions();
+  const input = $('#roleNameInput');
+  if (input) input.value = '';
+  $('#roleModal')?.classList.add('open');
+  setTimeout(() => input?.focus(), 30);
+}
+
 function closeRoleModal() {
   $('#roleModal')?.classList.remove('open');
   _renameRoleId = null;
+  _roleModalMode = 'rename';
 }
 
-async function saveRoleRename() {
-  const id = _renameRoleId;
+async function saveRoleModal() {
   const name = ($('#roleNameInput')?.value || '').trim();
-  if (!id) return closeRoleModal();
   if (!name) { showToast('⚠️ 角色名不能为空', 'warn'); return; }
   try {
+    if (_roleModalMode === 'create') {
+      const payload = {
+        name,
+        archetype: $('#roleArchInput')?.value || 'custom',
+      };
+      const voiceId = $('#roleVoiceInput')?.value || '';
+      if (voiceId) payload.voice_id = voiceId;
+      await apiBT('/api/roles', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      closeRoleModal();
+      // 清掉搜索词，保证新建的角色立刻出现在列表里
+      _roleQuery = '';
+      const search = $('#roleSearch');
+      if (search) search.value = '';
+      await loadRoles();
+      showToast(`＋ 已新建角色「${name}」`, 'success');
+      return;
+    }
+    const id = _renameRoleId;
+    if (!id) return closeRoleModal();
     await apiBT('/api/roles/' + encodeURIComponent(id), {
       method: 'PUT',
       body: JSON.stringify({ name }),
@@ -6691,7 +6798,7 @@ async function saveRoleRename() {
     showToast(`✎ 已改名为「${name}」`, 'success');
   } catch (e) {
     const msg = (e.payload && (e.payload.error || e.payload.detail)) || e.message;
-    showToast('改名失败：' + msg, 'error');
+    showToast((_roleModalMode === 'create' ? '新建失败：' : '改名失败：') + msg, 'error');
   }
 }
 
@@ -6877,49 +6984,157 @@ function uploadLookRef(lid) {
   });
 }
 
+// P2：角色库搜索 / 批量删除 / 新建
+let _roleQuery = '';
+let _roleBatchMode = false;
+const _roleSelected = new Set();
+
+function _roleVoiceName(rid) {
+  const v = (allVoices || []).find(x => x.id === rid);
+  return v ? v.name : '';
+}
+
+function _roleMatches(role) {
+  const q = _roleQuery.trim().toLowerCase();
+  if (!q) return true;
+  return [
+    role.name || '',
+    role.description || '',
+    BT_ARCH_LABEL[role.archetype] || '',
+    _roleVoiceName(role.voice_id),
+  ].join(' ').toLowerCase().includes(q);
+}
+
+function updateRoleBatchBar() {
+  const toggle = $('#roleBatchToggle');
+  const count = $('#roleBatchCount');
+  const del = $('#roleBatchDelete');
+  const all = $('#roleBatchSelectAll');
+  if (!toggle) return;
+  toggle.textContent = _roleBatchMode ? '退出批量' : '批量';
+  if (count) count.textContent = _roleBatchMode ? `已选 ${_roleSelected.size} 个` : '';
+  if (del) {
+    del.hidden = !_roleBatchMode;
+    del.disabled = _roleSelected.size === 0;
+  }
+  if (all) {
+    all.hidden = !_roleBatchMode;
+    const visible = allRoles.filter(_roleMatches).map(r => r.id);
+    const allOn = visible.length > 0 && visible.every(id => _roleSelected.has(id));
+    all.textContent = allOn ? '取消全选' : '全选';
+  }
+}
+
+function toggleRoleBatch() {
+  _roleBatchMode = !_roleBatchMode;
+  if (!_roleBatchMode) _roleSelected.clear();
+  renderRoles();
+}
+
+function toggleSelectAllRoles() {
+  const visible = allRoles.filter(_roleMatches).map(r => r.id);
+  const allOn = visible.length > 0 && visible.every(id => _roleSelected.has(id));
+  if (allOn) visible.forEach(id => _roleSelected.delete(id));
+  else visible.forEach(id => _roleSelected.add(id));
+  renderRoles();
+}
+
 async function loadRoles() {
   const box = $('#roleList');
   const hint = $('#roleCount');
   try {
     allRoles = await apiBT('/api/roles');
-    hint.textContent = allRoles.length + ' 个';
   } catch (e) {
     hint.textContent = '离线';
     box.innerHTML = `<div class="role-item empty">⚠️ 无法连接 BreezeTTS 面板</div>`;
     return;
   }
+  renderRoles();
+}
+
+function renderRoles() {
+  const box = $('#roleList');
+  const hint = $('#roleCount');
+  if (!box) return;
   if (!allRoles.length) {
-    box.innerHTML = `<div class="role-item empty">暂无角色<br>角色 = 名字 + 音色 + 默认参数</div>`;
-  } else {
-    const voiceMap = Object.fromEntries(allVoices.map(v => [v.id, v.name]));
-    // 按钮要跟当前镜头的绑定态联动：绑了谁就高亮谁
-    const curShot = getActiveShot();
-    const curRid = curShot && curShot.roleId;
-    box.innerHTML = allRoles.map(r => {
-      const arch = BT_ARCH_LABEL[r.archetype] || '';
-      // 有参考图就显示脸，没有就用名字首字占位
-      const face = r.ref_image
-        ? `<img src="${BT}${escapeHtml(r.ref_image)}" alt="" style="width:28px;height:28px;object-fit:cover;border-radius:50%;flex-shrink:0">`
-        : `<div class="ri-avatar">${escapeHtml(r.name.charAt(0))}</div>`;
-      const usable = !!r.ref_image;
-      const on = curRid === r.id;
-      const tip = usable
-        ? (on ? '当前镜头已用这个角色当首帧' : '把这个角色的定妆图用作当前镜头首帧')
-        : '这个角色还没有定妆图，先在角色库里上传';
+    hint.textContent = '0 个';
+    box.innerHTML = `<div class="role-item empty">暂无角色<br>点「＋ 新建」创建第一个角色</div>`;
+    updateRoleBatchBar();
+    return;
+  }
+  const list = allRoles.filter(_roleMatches);
+  hint.textContent = _roleQuery.trim()
+    ? `${list.length}/${allRoles.length} 个`
+    : `${allRoles.length} 个`;
+  if (!list.length) {
+    box.innerHTML = `<div class="role-item empty">没有匹配「${escapeHtml(_roleQuery.trim())}」的角色</div>`;
+    updateRoleBatchBar();
+    return;
+  }
+  const voiceMap = Object.fromEntries(allVoices.map(v => [v.id, v.name]));
+  // 按钮要跟当前镜头的绑定态联动：绑了谁就高亮谁
+  const curShot = getActiveShot();
+  const curRid = curShot && curShot.roleId;
+  box.innerHTML = list.map(r => {
+    const arch = BT_ARCH_LABEL[r.archetype] || '';
+    // 有参考图就显示脸，没有就用名字首字占位
+    const face = r.ref_image
+      ? `<img src="${BT}${escapeHtml(r.ref_image)}" alt="" style="width:28px;height:28px;object-fit:cover;border-radius:50%;flex-shrink:0">`
+      : `<div class="ri-avatar">${escapeHtml(r.name.charAt(0))}</div>`;
+    const body = `
+        <div class="ri-body">
+          <div class="ri-name" title="${escapeHtml(r.name)}">${renderBold(r.name)} ${arch ? `<span style="color:var(--text-faint);font-weight:400">· ${escapeHtml(arch)}</span>` : ''} ${voiceMap[r.voice_id] ? `<span style="color:var(--text-faint);font-weight:400">· ${escapeHtml(voiceMap[r.voice_id])}</span>` : ''}</div>
+          <div class="ri-desc">${escapeHtml((r.description || '').slice(0, 40))}</div>
+        </div>`;
+    if (_roleBatchMode) {
+      const checked = _roleSelected.has(r.id);
       return `
+      <div class="role-item batch ${checked ? 'on' : ''}" data-rid="${r.id}">
+        <input class="ri-check" type="checkbox" data-rid="${r.id}" ${checked ? 'checked' : ''} />
+        ${face}
+        ${body}
+      </div>`;
+    }
+    const usable = !!r.ref_image;
+    const on = curRid === r.id;
+    const tip = usable
+      ? (on ? '当前镜头已用这个角色当首帧' : '把这个角色的定妆图用作当前镜头首帧')
+      : '这个角色还没有定妆图，先在角色库里上传';
+    return `
       <div class="role-item" data-rid="${r.id}">
         ${face}
-        <div class="ri-body">
-          <div class="ri-name">${renderBold(r.name)} ${arch ? `<span style="color:var(--text-faint);font-weight:400">· ${escapeHtml(arch)}</span>` : ''} ${voiceMap[r.voice_id] ? `<span style="color:var(--text-faint);font-weight:400">· ${escapeHtml(voiceMap[r.voice_id])}</span>` : ''}</div>
-          <div class="ri-desc">${escapeHtml((r.description || '').slice(0, 40))}</div>
+        ${body}
+        <div class="ri-actions">
+          <button class="ri-action ${on ? 'on' : ''}" data-rid="${r.id}" ${usable ? '' : 'disabled'} title="${escapeHtml(tip)}">${on ? '✓ 已用' : '用作首帧'}</button>
+          <button class="ri-action" data-rid="${r.id}" data-act="upload" title="上传/替换这个角色的定妆图">📤</button>
+          <button class="ri-action" data-rid="${r.id}" data-act="looks" title="造型版本（同角色不同服装/年龄）">👗</button>
+          <button class="ri-action" data-rid="${r.id}" data-act="rename" title="重命名这个角色">✎</button>
+          <button class="ri-action" data-rid="${r.id}" data-act="delete" title="删除这个角色">🗑</button>
         </div>
-        <button class="ri-action ${on ? 'on' : ''}" data-rid="${r.id}" ${usable ? '' : 'disabled'} title="${escapeHtml(tip)}">${on ? '✓ 已用' : '用作首帧'}</button>
-        <button class="ri-action" data-rid="${r.id}" data-act="upload" title="上传/替换这个角色的定妆图">📤</button>
-        <button class="ri-action" data-rid="${r.id}" data-act="looks" title="造型版本（同角色不同服装/年龄）">👗</button>
-        <button class="ri-action" data-rid="${r.id}" data-act="rename" title="重命名这个角色">✎</button>
-        <button class="ri-action" data-rid="${r.id}" data-act="delete" title="删除这个角色">🗑</button>
       </div>`;
-    }).join('');
+  }).join('');
+
+  if (_roleBatchMode) {
+    box.querySelectorAll('.ri-check').forEach(cb => {
+      cb.addEventListener('click', e => e.stopPropagation());
+      cb.addEventListener('change', () => {
+        const rid = cb.dataset.rid;
+        if (cb.checked) _roleSelected.add(rid);
+        else _roleSelected.delete(rid);
+        cb.closest('.role-item')?.classList.toggle('on', cb.checked);
+        updateRoleBatchBar();
+      });
+    });
+    box.querySelectorAll('.role-item').forEach(row => {
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.ri-check')) return;
+        const rid = row.dataset.rid;
+        if (_roleSelected.has(rid)) _roleSelected.delete(rid);
+        else _roleSelected.add(rid);
+        renderRoles();
+      });
+    });
+  } else {
     box.querySelectorAll('.ri-action').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -6933,6 +7148,58 @@ async function loadRoles() {
       });
     });
   }
+  updateRoleBatchBar();
+}
+
+async function deleteSelectedRoles() {
+  const ids = [..._roleSelected];
+  if (!ids.length) return;
+  const p = getActiveProject();
+  const shots = (p && p.shots) || [];
+  const removed = new Set(ids);
+  const bound = shots.filter(s =>
+    removed.has(s.roleId) || (s.roleSlots || []).some(x => x && removed.has(x.role_id))
+  ).length;
+  const msg = `删除选中的 ${ids.length} 个角色？`
+    + (bound ? `本片有 ${bound} 个镜头引用，删除后会解除绑定。` : '')
+    + '角色定妆图会一并删除，此操作不可撤销。';
+  if (!confirm(msg)) return;
+  let ok = 0, fail = 0;
+  for (const id of ids) {
+    try {
+      await apiBT('/api/roles/' + encodeURIComponent(id), { method: 'DELETE' });
+      ok++;
+    } catch {
+      fail++;
+    }
+  }
+  // 无论接口是否已 404，本片里的引用都要清掉
+  let changed = false;
+  shots.forEach(s => {
+    const before = (s.roleSlots || []).length;
+    if (Array.isArray(s.roleSlots)) {
+      s.roleSlots = s.roleSlots.filter(x => x && !removed.has(x.role_id));
+    }
+    if (removed.has(s.roleId)) {
+      s.roleId = null;
+      s.first_frame_status = 'pending';
+    }
+    // 主角色被删时，把剩下的第一个槽提升为主角，避免首帧链路断掉
+    if (!s.roleId && Array.isArray(s.roleSlots) && s.roleSlots.length
+        && !s.roleSlots.some(x => x.role_type === 'lead')) {
+      s.roleSlots[0].role_type = 'lead';
+      s.roleId = s.roleSlots[0].role_id;
+    }
+    if ((s.roleSlots || []).length !== before) changed = true;
+  });
+  if (changed) _debounceAutosave();
+  _roleSelected.clear();
+  _roleBatchMode = false;
+  await loadRoles();
+  renderInspector();
+  renderStoryboard();
+  if (fail) showToast(`已删除 ${ok} 个角色，${fail} 个失败（可能已被删除）`, 'warn');
+  else showToast(`🗑 已删除 ${ok} 个角色`, 'success');
 }
 
 async function loadHistory() {
@@ -7351,15 +7618,24 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#platformCancel')?.addEventListener('click', closePlatformModal);
   $('#platformApply')?.addEventListener('click', applyPlatformPreset);
   $('#platformModal')?.addEventListener('click', (e) => { if (e.target.id === 'platformModal') closePlatformModal(); });
-  // 角色改名弹层（P0）
+  // 角色新建 / 改名弹层（P0 + P2）
   $('#roleModalClose')?.addEventListener('click', closeRoleModal);
   $('#roleModalCancel')?.addEventListener('click', closeRoleModal);
-  $('#roleModalSave')?.addEventListener('click', saveRoleRename);
+  $('#roleModalSave')?.addEventListener('click', saveRoleModal);
   $('#roleModal')?.addEventListener('click', (e) => { if (e.target.id === 'roleModal') closeRoleModal(); });
   $('#roleNameInput')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); saveRoleRename(); }
+    if (e.key === 'Enter') { e.preventDefault(); saveRoleModal(); }
     if (e.key === 'Escape') closeRoleModal();
   });
+  // P2：角色库搜索 / 批量删除 / 新建
+  $('#roleAddBtn')?.addEventListener('click', openRoleCreate);
+  $('#roleSearch')?.addEventListener('input', (e) => {
+    _roleQuery = e.target.value || '';
+    renderRoles();
+  });
+  $('#roleBatchToggle')?.addEventListener('click', toggleRoleBatch);
+  $('#roleBatchSelectAll')?.addEventListener('click', toggleSelectAllRoles);
+  $('#roleBatchDelete')?.addEventListener('click', deleteSelectedRoles);
   // 角色造型弹层（切片 8）
   $('#lookClose')?.addEventListener('click', closeLookModal);
   $('#lookOk')?.addEventListener('click', closeLookModal);
@@ -7533,10 +7809,18 @@ loadAllModels()
         <label><input type="checkbox" id="platformAmbient" checked /> 环境音底噪（约 -30dB，全片贯穿）</label>
       </div>
       <div class="editor-field">
-        <label>固定项</label>
-        <div class="ck-empty">16:9 · 30fps · 无 BGM · 仅极轻环境音 · 运镜极缓推进 · 动态强度低</div>
+        <label>固定项与生效范围</label>
+        <div class="param-status">
+          <div><span>画幅</span><b>16:9</b><em class="ok">生效</em></div>
+          <div><span>帧率</span><b>30fps</b><em class="ok">导出生效</em></div>
+          <div><span>运镜</span><b>极缓推进</b><em class="muted">仅记录</em></div>
+          <div><span>动态强度</span><b>低</b><em class="muted">仅记录</em></div>
+          <div><span>参考图保真度</span><b>high</b><em class="muted">本地不支持</em></div>
+          <div><span>BGM</span><b>无</b><em class="ok">生效</em></div>
+          <div><span>环境音</span><b>极轻</b><em class="ok">导出生效</em></div>
+        </div>
       </div>
-      <div class="ck-empty">说明：本机引擎只吃分辨率与画幅；fps / 运镜 / 动态强度仅记录在项目里，不会伪造给 ComfyUI。语速与环境音在导出时生效。</div>
+      <div class="ck-empty">说明：运镜、动态强度、参考图保真度（input_fidelity=high）本地引擎没有对应参数，只记录在项目预设里，不会伪造给 ComfyUI；需要这些参数时走云端模型。</div>
     </div>
     <div class="modal-foot ff-actions">
       <button class="tb-btn ghost" id="platformCancel">取消</button>
@@ -7545,17 +7829,29 @@ loadAllModels()
   </div>
 </div>
 
-<!-- 角色改名（P0） -->
+<!-- 角色新建 / 改名（P0 + P2） -->
 <div class="modal-overlay" id="roleModal">
   <div class="modal" style="max-width:420px">
     <div class="modal-head">
-      <h2>✎ 重命名角色</h2>
+      <h2 id="roleModalTitle">✎ 重命名角色</h2>
       <button class="modal-close" id="roleModalClose">✕</button>
     </div>
     <div class="modal-body">
       <div class="editor-field" style="margin:0">
         <label>角色名（镜头下拉、首帧、画面都用这个名字）</label>
         <input id="roleNameInput" type="text" maxlength="40" placeholder="例如：小蜜、蜂王、旁白" />
+      </div>
+      <div id="roleCreateFields" style="display:none;margin-top:var(--space-2)">
+        <div class="editor-field">
+          <label>原型（决定默认音色描述）</label>
+          <select id="roleArchInput"></select>
+        </div>
+        <div class="editor-field">
+          <label>音色（可稍后在角色库更换）</label>
+          <select id="roleVoiceInput">
+            <option value="">默认（稍后设置）</option>
+          </select>
+        </div>
       </div>
     </div>
     <div class="modal-foot">
