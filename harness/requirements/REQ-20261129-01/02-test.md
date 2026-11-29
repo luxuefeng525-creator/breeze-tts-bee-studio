@@ -587,6 +587,58 @@ mp4=39569 bytes · zip 存在
 - 目标时长只在自动化浏览器 profile 的 localStorage：A 版 18s、B 版 25s（与 §9 覆盖值一致）；RV-08 临时预设键已删除。
 - 未新增或删除任何项目 / 镜头 / 角色。
 
+## 25. 收口后修复：报错详情 + 视频统一 Wan2.2（2026-11-29）
+
+用户反馈：提示看不清、不要 Wan2.1、生成视频生成不了。
+
+诊断：
+
+- 8188 无进程（connection refused）→ 这是「生成不了」的直接原因；
+- 面板进程 04:46 启动，Python 模块是旧的（截图里的「静态 ComfyUI 端未运行」在当前代码里已不存在）；
+- 原逻辑：无参考图走 Wan2.1 1.3B 4 步，有参考图才走 Wan2.2 5B。
+
+修复：
+
+1. Toast：主行只显示人话，原始异常（urllib3 / HTTPConnectionPool）收进「详情」折叠；
+   错误底色改实色混合不透正文；长文案 3.2–12 秒、点击关闭、展开时暂停自动消失。
+2. Provider：删除 Wan2.1 1.3B 链路（UNET / VAE / 4 步 LoRA / 采样常量 / `_build_workflow`），
+   文本与带图统一 Wan2.2 TI2V-5B；无图时不接 `start_image`（纯 T2V）。
+3. 报错文案统一用「详情：」分隔，`image_gen` 同步。
+4. 成本口径：文本与带图同为 5B；实测耗时写进 notes（587 秒）。
+
+真实验证：
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| ComfyUI 启动 | `F:\ComfyUI-core\venv313\Scripts\python.exe main.py` | 100 秒后 8188 监听 |
+| 面板重启 | `ops\run-panel.bat` | 3 秒后 7861 可用 |
+| 详情渲染 | 浏览器注入长错误 | 主行「本地 ComfyUI 没启动…」；详情 258 字折叠；底色 `rgb(56,32,33)`、字 `rgb(242,243,245)` |
+| 工作流 | ComfyUI `/queue` | UNET `wan2.2_ti2v_5B_fp16`(fp8)、VAE `wan2.2_vae`、`Wan22ImageToVideoLatent` 832×480×121、无 start_image、20 步 / cfg5 / uni_pc |
+| 真实出片 | `POST /api/video/generate` → 轮询 | succeeded，587 秒；ffprobe 832×480 / 24fps / 5.04s / 121 帧 / 0.78MB |
+| 全量回归 | `pytest -q` | 711 passed / 32 deselected |
+
+证据：`visual/fix-toast-detail-collapsed-1440x900.png`、
+`visual/fix-toast-detail-expanded-1440x900.png`、
+`data/videos/33275d2e-6670-441d-be13-b55146c29117.mp4`。
+
+耗时说明：本次 20 步采样 6 分 50 秒（首跑含权重换页），VAE 解码约 2 分钟；与旧「约 5 分钟」
+口径有差距，已把实测写进成本 notes。要更快只能换更轻的模型或升级 PyTorch
+（当前 cu128 对 sm120 有性能告警），不属于本次改动。
+
+## 24. 收口后修复：Toast 对比度（2026-11-29，L0）
+
+- 问题：错误提示条在深色主题下几乎不可读（用户反馈「弹出的根本看不清楚」）。
+- 根因：`tokens.css` 的 `.toast` 是「浅底深字」反色胶囊（`background: var(--text); color: var(--bg)`），
+  `bee-studio.html` 只覆盖了 `background: var(--panel)`，字色继续继承 `var(--bg)`。
+  实测计算样式：`rgb(15,16,19)` 字 on `rgb(23,24,28)` 底，对比度约 1.02:1。
+- 修复：
+  - `.toast` 显式 `color: var(--text)` + `line-height: 1.5` + `word-break: break-word`；
+  - 错误类型改淡红底 + 红左边框，和普通提示区分；
+  - 展示时长按字数 3.2–12s，点击可立即关闭（长错误不再 3 秒消失）。
+- 证据：`visual/fix-toast-contrast-1440x900.png`（真实浏览器；dark 下 `color=rgb(242,243,245)`、
+  `bg=rgba(231,76,60,.14)`；light 下 `color=rgb(23,23,27)` 同样可读）；
+  契约 `test_toast_text_is_readable_on_panel`。
+
 
 
 

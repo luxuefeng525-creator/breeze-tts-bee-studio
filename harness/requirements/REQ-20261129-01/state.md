@@ -53,6 +53,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] G3 审查修复：RV-01~RV-10 全部修复，新增 5 条回归契约（见 02-test §22）
 - [x] V 视觉验收准备：包内矩阵 5 张截图 + 冻结参考 + RV-07/08 浏览器复核（见 02-test §23）
 - [x] G4 发布门禁：峰哥 2026-11-29 18:14 确认，需求收口
+- [x] 收口后修复：报错「详情」折叠 + 视频统一 Wan2.2 5B + 真实出片 587 秒（见 02-test §25）
 
 ## 2. 阻塞
 
@@ -73,6 +74,9 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | G3 修复回归 | `pytest -q`（修复后） | PASS（708 passed / 32 deselected） | 02-test §22 |
 | G3 修复契约 | `pytest` 4 个契约文件 | PASS（34 passed） | 02-test §22 |
 | G3 内联 JS 语法 | `node vm.Script` 检查 `web/bee-studio.html` | PASS（退出码 0） | 02-test §22 |
+| 收口后修复 | 全量 `pytest -q` | PASS（711 passed / 32 deselected） | 02-test §25 |
+| Wan2.2 真实出片 | `POST /api/video/generate` + 轮询 | PASS（587 秒，832×480 / 24fps / 5.04s） | 02-test §25 |
+| 报错详情折叠 | 真实浏览器注入长错误 | PASS（主行人话 + 详情 258 字折叠） | `visual/fix-toast-detail-*.png` |
 
 ## 4. 门禁记录
 

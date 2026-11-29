@@ -1168,8 +1168,8 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
         duration = float(qs.get("duration", ["5"])[0])
         prompt = qs.get("prompt", [""])[0]
         prompt_len = int(qs.get("prompt_len", [len(prompt)] or [0])[0] or 0)
-        # 带不带参考图是两条完全不同的路：本地 comfyui 带图走 Wan2.2 5B（约 5 分钟），
-        # 不带图走 1.3B（约 35 秒）。不解析这个参数就会把 5 分钟的活报成 35 秒。
+        # 本地 comfyui 文本与带图都走 Wan2.2 5B（约 5 分钟）。
+        # is_image 保留解析：参数仍在，报价不再按它分档。
         is_image = str(qs.get("is_image", ["0"])[0]).lower() in ("1", "true", "yes", "on")
         try:
             q = estimate(provider, resolution, duration,
@@ -1197,7 +1197,7 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
         resolution = qs.get("resolution", ["720p"])[0]
         duration = float(qs.get("duration", ["5"])[0])
         prompt = qs.get("prompt", [""])[0]
-        # 与 /api/cost/estimate 同一口径：带图时本地 comfyui 是 5B 档，不是 1.3B
+        # 与 /api/cost/estimate 同一口径：本地 comfyui 文本与带图都是 5B 档
         is_image = str(qs.get("is_image", ["0"])[0]).lower() in ("1", "true", "yes", "on")
         try:
             quotes = compare(resolution, duration, prompt=prompt, is_image=is_image)

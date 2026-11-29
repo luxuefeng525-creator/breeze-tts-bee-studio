@@ -307,7 +307,8 @@ def test_vram_gate_matches_measured_reality(monkeypatch):
     实测（2026-11-26）：
       * I2V 5B：空闲 5742MB → 2.03 秒/步；1154MB → 8 秒/步、307 秒出片；
         742MB → 33.6 秒/步，30 分钟卡在 VAE 解码（失败）。
-      * T2V 1.3B：空闲 808MB 时 25 帧 / 4 步 158.8 秒，能出片。
+      * T2V 1.3B：空闲 808MB 时 25 帧 / 4 步 158.8 秒，能出片
+        （Wan2.1 已于 2026-11-29 移除；该值只作 _MIN_FREE_VRAM_MB 缺省下限的实测依据）。
     所以 I2V 门槛要落在「742MB 必然失败」之上，又不能高到清完缓存也点不动。
     """
     from api.providers import ProviderError
@@ -346,12 +347,35 @@ def test_unified_negative_overrides_builtin_in_local_workflows():
     p = _provider()
     req = GenRequest(prompt="午夜便利店", negative="写实真人, 王冠, 文字")
 
-    wf = p._build_workflow(req)
+    # 文本（无参考图）也走 5B：不接 start_image 就是 T2V
+    wf = p._build_workflow_22(req, None)
     assert wf["5"]["inputs"]["text"] == "写实真人, 王冠, 文字"
 
     wf22 = p._build_workflow_22(req, "ref.png")
     assert wf22["5"]["inputs"]["text"] == "写实真人, 王冠, 文字"
 
     # 不传负面词时退回内置，不能变成空串
-    wf_default = p._build_workflow(GenRequest(prompt="x"))
+    wf_default = p._build_workflow_22(GenRequest(prompt="x"), None)
     assert wf_default["5"]["inputs"]["text"] == _NEGATIVE
+
+
+def test_text_only_uses_wan22_t2v_without_start_image():
+    """文本出片必须走 Wan2.2 T2V，且不再引用 Wan2.1 的任何权重/LoRA。"""
+    p = _provider()
+    wf = p._build_workflow_22(GenRequest(prompt="午夜便利店"), None)
+
+    assert "12" not in wf, "无参考图时不应出现 LoadImage"
+    assert "start_image" not in wf["7"]["inputs"], "无参考图时 Wan22 节点不应接 start_image"
+    assert wf["1"]["inputs"]["unet_name"].startswith("wan2.2")
+    assert "wan2.1" not in str(wf).lower(), "文本工作流里不能出现 wan2.1"
+    assert wf["11"]["inputs"]["filename_prefix"] == "bee-studio-5b-t2v"
+
+
+def test_i2v_workflow_keeps_start_image():
+    """带参考图的 I2V 仍然要接 LoadImage -> start_image，别把锁脸路径改坏。"""
+    p = _provider()
+    wf = p._build_workflow_22(GenRequest(prompt="午夜便利店"), "ref.png")
+
+    assert wf["12"]["class_type"] == "LoadImage"
+    assert wf["7"]["inputs"]["start_image"] == ["12", 0]
+    assert wf["11"]["inputs"]["filename_prefix"] == "bee-studio-5b"

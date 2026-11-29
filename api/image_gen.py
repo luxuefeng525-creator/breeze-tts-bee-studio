@@ -296,7 +296,7 @@ def _require_online(need_mb: int = _MIN_FREE_VRAM_MB) -> None:
             raise ImageGenError(f"本地 ComfyUI 状态异常（HTTP {r.status_code}）")
     except requests.RequestException as e:
         raise ImageGenError(
-            f"本地 ComfyUI 没启动（{_base_url()}）。请先运行 ComfyUI 再出图。原始错误：{e}") from e
+            f"本地 ComfyUI 没启动（{_base_url()}）。请先运行 ComfyUI 再出图。详情：{e}") from e
 
     from api.providers.comfyui import _gpu_free_mb, _free_tts_vram
     free = _gpu_free_mb()

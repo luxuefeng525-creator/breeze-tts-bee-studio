@@ -1473,7 +1473,13 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
   box-shadow: var(--shadow);
   font-size: var(--font-sm);
+  /* tokens.css 的 .toast 是「浅底深字」的反色胶囊；本页把底改成深色面板，
+     必须同时把字色改回来，否则深色主题下是 #0F1013 字 on #17181C 底（≈1.02:1，看不见） */
+  color: var(--text);
+  line-height: 1.5;
+  word-break: break-word;
   display:flex; align-items:center; gap: var(--space-2);
+  flex-wrap: wrap;
   animation: toast-in .25s ease-out;
   min-width: 220px;
   /* REQ-20261127-03：降级原因最长可到 400 字，限宽并允许换行，
@@ -1482,7 +1488,26 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 }
 .toast.success { border-left: 3px solid var(--success); }
 .toast.info    { border-left: 3px solid var(--primary); }
-.toast.error   { border-left: 3px solid #e74c3c; }
+/* 错误用淡红底 + 红左边框，和普通提示区分开；文字仍用 --text 保证可读。
+   底色与面板实色混合，不能用纯 rgba —— 否则后面的正文会透上来，长错误更难读。 */
+.toast.error {
+  background: color-mix(in srgb, #e74c3c 16%, var(--panel));
+  border-color: rgba(231,76,60,.45);
+  border-left: 3px solid #e74c3c;
+}
+/* 原始异常（urllib3 / HTTPConnectionPool / 堆栈）收进「详情」，主行只留人话 */
+.toast-detail { flex-basis: 100%; }
+.toast-detail summary {
+  cursor: pointer; color: var(--primary); font-size: var(--font-xs);
+  user-select: none; width: fit-content;
+}
+.toast-detail pre {
+  margin: 6px 0 0; max-height: 140px; overflow: auto;
+  padding: 6px 8px; border-radius: var(--radius-sm);
+  background: var(--bg); color: var(--text-muted);
+  font-size: 11px; line-height: 1.45;
+  white-space: pre-wrap; word-break: break-all;
+}
 @keyframes toast-in { from { opacity: 0; transform: translateX(20px); } to { opacity:1; transform: translateX(0); } }
 
 /* Scrollbar */
@@ -2439,10 +2464,54 @@ function showToast(msg, type='info') {
   const stack = $('#toastStack');
   const t = document.createElement('div');
   t.className = `toast ${type}`;
-  t.textContent = msg;
+  const raw = String(msg);
+  // 后端约定：人话在最前，原始异常放在「详情：」之后。
+  // 主行只显示人话，urllib3 / HTTPConnectionPool 这类细节折进「详情」。
+  const m = raw.match(/^([\s\S]*?)详情[：:]([\s\S]+)$/);
+  if (m && m[1].trim()) {
+    const head = document.createElement('span');
+    head.className = 'toast-main';
+    head.textContent = m[1].trim();
+    const d = document.createElement('details');
+    d.className = 'toast-detail';
+    const s = document.createElement('summary');
+    s.textContent = '详情';
+    const pre = document.createElement('pre');
+    pre.textContent = m[2].trim();
+    d.append(s, pre);
+    t.append(head, d);
+  } else {
+    t.textContent = raw;
+  }
   stack.appendChild(t);
-  setTimeout(() => { t.style.opacity = 0; t.style.transform = 'translateX(20px)'; t.style.transition = '.25s'; }, 2800);
-  setTimeout(() => t.remove(), 3200);
+  // 长错误 3 秒读不完：按字数给展示时长（3.2s 起，最长 12s），点一下可立即关闭
+  const life = Math.min(12000, Math.max(3200, 1200 + raw.length * 50));
+  let closed = false, lifeTimer = null;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(lifeTimer);
+    t.style.opacity = 0;
+    t.style.transform = 'translateX(20px)';
+    t.style.transition = '.25s';
+    setTimeout(() => t.remove(), 300);
+  };
+  t.title = '点击关闭';
+  t.style.cursor = 'pointer';
+  t.addEventListener('click', (e) => {
+    // 点「详情」不关提示，否则刚展开就被关掉
+    if (e.target.closest('.toast-detail')) return;
+    close();
+  });
+  const detail = t.querySelector('.toast-detail');
+  if (detail) {
+    // 展开时暂停自动消失；收起后重新计时 4 秒
+    detail.addEventListener('toggle', () => {
+      clearTimeout(lifeTimer);
+      if (!detail.open) lifeTimer = setTimeout(close, 4000);
+    });
+  }
+  lifeTimer = setTimeout(close, life);
 }
 
 function fmtTime(s) {
@@ -4915,8 +4984,8 @@ async function updateCost() {
   // 首屏时 loadVideoModels() 还没把下拉填好，model 是空串。
   // 这时发请求必然 400，catch 里会显示「离线 · 模型未配置」，看着像坏了。
   if (!model) { $('#costYuan').textContent = '¥0.00'; $('#costRate').textContent = '加载中…'; return; }
-  // 本地档要看当前镜头绑没绑带参考图的角色：绑了就走 Wan2.2 5B（约 5 分钟），
-  // 不传 is_image 后端会按 1.3B 纯文本报「35 秒」，属于严重低估的报价。
+  // 本地档文本与带图都走 Wan2.2 5B（约 5 分钟）；is_image 仍按绑定角色传，
+  // 保持提交与报价口径一致（后端不再按它分档）。
   let img = 0;
   try {
     if (model === 'comfyui') {
@@ -5165,7 +5234,7 @@ async function generateVideo(shotId, cardEl) {
   if (genDur !== needDur) showToast(`⏱ 按 ${genDur}s 生成原片，成片截到 ${needDur}s`, 'info');
   let jobId;
   // 角色一致性：只认镜头上显式绑定的 role_id，由服务端解析参考图。
-  // 本地带图走 Wan2.2 TI2V-5B 真图生视频；没图则降级为 1.3B 纯文本。
+  // 本地文本与带图都走 Wan2.2 TI2V-5B：带图接 start_image 锁脸，无图就是 T2V。
   // 不做名字猜测：那会让「已取消的绑定」在下次出片时复活
   const roleObj = shotRole(shot);
   const anchor = firstFrameAnchor(shot);

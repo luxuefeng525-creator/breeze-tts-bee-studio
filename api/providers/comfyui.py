@@ -1,4 +1,7 @@
-"""本地 ComfyUI provider —— 用 Wan2.1 T2V 1.3B 在本机 GPU 免费出片。
+"""本地 ComfyUI provider —— 用 Wan2.2 TI2V-5B 在本机 GPU 免费出片。
+
+带参考图接 start_image 走 I2V 锁脸；不带图不接 start_image，就是 T2V。
+Wan2.1 1.3B 链路已按用户要求移除。
 
 为什么要它：四家云端 provider（Kling/即梦/Vidu/万相）全部要先充值才有额度，
 客户没 Key 就出不了片。本地 ComfyUI 用开源模型跑在自己显卡上，零单价，
@@ -28,21 +31,11 @@ import requests
 from . import BaseProvider, GenRequest, GenResult, ProviderError
 
 _DEFAULT_URL = "http://127.0.0.1:8188"
-_UNET = "wan2.1_t2v_1.3B_fp16.safetensors"
 _TEXT_ENCODER = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
-_VAE = "wan_2.1_vae.safetensors"
-# 4 步蒸馏 LoRA（SMD，Wan2.1 T2V 1.3B 专用）。25 步 × 8.2s/步 = 205s 纯采样，
-# 8GB 卡上永远进不了 1 分钟；4 步 + cfg=1（ComfyUI 在 cfg=1 时跳过反向分支，
-# 每步省一半算力）把采样压到 ~16s。
-_LORA = os.environ.get("BREEZE_COMFYUI_LORA", "smd_wan21_1.3b_4step_comfy.safetensors")
-_TURBO = (os.environ.get("BREEZE_COMFYUI_TURBO", "1") != "0")
-# 采样步数：蒸馏档 4 步；关掉 turbo 回到 25 步原生采样
-_STEPS = int(os.environ.get("BREEZE_COMFYUI_STEPS") or (4 if _TURBO else 25))
-_CFG = float(os.environ.get("BREEZE_COMFYUI_CFG") or (1.0 if _TURBO else 6.0))
-_SAMPLER = os.environ.get("BREEZE_COMFYUI_SAMPLER") or ("euler" if _TURBO else "uni_pc")
-_SHIFT = float(os.environ.get("BREEZE_COMFYUI_SHIFT") or (10.0 if _TURBO else 8.0))
 
-# ---- Wan2.2 TI2V-5B：带参考图时走这条，T2V+I2V 混合 ----
+# ---- Wan2.2 TI2V-5B：文本与带图都走这条 ----
+# 不带参考图时 Wan22ImageToVideoLatent 不接 start_image，就是 T2V；
+# 带参考图时才接 LoadImage 做 I2V。Wan2.1 1.3B 链路已按用户要求移除。
 # 官方模板参数（Comfy-Org/workflow_templates video_wan2_2_5B_ti2v.json）：
 # steps=20 / cfg=5 / uni_pc / simple / ModelSamplingSD3 shift=8 / 24fps / 121 帧 = 5 秒。
 _UNET_22 = os.environ.get("BREEZE_COMFYUI_UNET_22", "wan2.2_ti2v_5B_fp16.safetensors")
@@ -54,8 +47,8 @@ _SAMPLER_22 = os.environ.get("BREEZE_COMFYUI_SAMPLER_22") or "uni_pc"
 _FPS_22 = 24.0
 # TI2V-5B fp16 权重 10GB，8GB 卡只能按 fp8 载入
 _MAX_FRAMES_22 = 121
-# T2V 1.3B fp8：实测（2026-11-26）空闲仅 808MB 时 25 帧 / 4 步仍在 158.8 秒跑完，
-# 显存充裕时约 35 秒。门槛只拦「真的没空间」，不按「装得下」卡。
+# 硬门槛默认值（仅作 _free_tts_vram / _require_online 的缺省参数；
+# 出片预检已统一按 5B 的 2500MB 门槛）。
 _MIN_FREE_VRAM_MB = 700
 # 5B 带图出片：fp8 UNET 4768MB + Wan2.2 VAE 1344MB + 文本编码器 6419MB = 12531MB，
 # 永远装不进 8151MB，ComfyUI 靠 DynamicVRAM 换页跑。
@@ -74,9 +67,8 @@ _MIN_FREE_VRAM_MB_I2V = 2500
 # 「请语音让卡」，于是重型出片长期跑在慢档。目标值定在 5200 是为了越过这条线，
 # 让让卡逻辑真正生效；它不是硬门槛（低于它仍可出片，只是慢）。
 _TARGET_FREE_VRAM_MB_I2V = 5200
-# 纯文本 1.3B：实测空闲 808MB 仍能出片（158.8 秒），但它与 5B 共用同一个
-# 6.4GB 文本编码器，缓存没清时会掉进换页。所以出片前一律清缓存；
-# 只有当空闲低到 2600MB（说明除了语音还有别的东西占卡）才值得付语音重载代价。
+# 轻档目标值：出片已统一按 5B 重型档预检，这里只保留给 _preflight_vram(heavy=False)
+# 的调用方/测试使用（比如将来加更轻的引擎），不要再用它给视频出片放行。
 _TARGET_FREE_VRAM_MB_T2V = 2600
 
 # ---- SVD XT 1.1（快出档，第二个动作方案）----
@@ -153,7 +145,7 @@ def _free_tts_vram(need_mb: int = _MIN_FREE_VRAM_MB) -> str:
 
 class ComfyUIProvider(BaseProvider):
     name = "comfyui"
-    label = "本地 ComfyUI（免费 / Wan2.1 + Wan2.2）"
+    label = "本地 ComfyUI（免费 / Wan2.2 TI2V-5B）"
     max_concurrency = 1          # 单卡串行，避免显存互抢
 
     def __init__(self, api_key: str = "", base_url: str = "", **_kw):
@@ -172,8 +164,9 @@ class ComfyUIProvider(BaseProvider):
         # SVD 没有文本条件：空提示词是合法的，别拿 5B 的规则拦它
         if not req.prompt.strip() and not use_svd:
             raise ProviderError("提示词不能为空")
-        # 出片前统一预检：清 ComfyUI 缓存 → 按目标值请语音让卡 → 只拦真跑不完的
-        self._preflight_vram(heavy=is_i2v)
+        # 出片前统一预检：清 ComfyUI 缓存 → 按目标值请语音让卡 → 只拦真跑不完的。
+        # 文本与带图都是 5B 权重（约 12.5GB，8GB 卡靠换页），一律按重型档预检。
+        self._preflight_vram(heavy=True)
 
         if is_i2v:
             # 带参考图：默认 Wan2.2 TI2V-5B（慢但脸稳定），
@@ -193,14 +186,16 @@ class ComfyUIProvider(BaseProvider):
             raise ProviderError(
                 "本地出片只接受本机参考图（file: 路径）；外链图片请先下载并上传到角色库")
         else:
-            # 无参考图：继续用 1.3B 4 步蒸馏档，35 秒出片
-            wf = self._build_workflow(req)
+            # 无参考图：Wan2.2 TI2V-5B 的 T2V 路径（Wan22ImageToVideoLatent 不接 start_image）
+            wf = self._build_workflow_22(req, None)
         try:
             resp = requests.post(f"{self.base_url}/prompt",
                                  json={"prompt": wf, "client_id": uuid.uuid4().hex},
                                  timeout=30)
         except requests.RequestException as e:
-            raise ProviderError(f"连不上本地 ComfyUI（{self.base_url}）：{e}") from e
+            raise ProviderError(
+                f"连不上本地 ComfyUI（{self.base_url}）。先确认 ComfyUI 在运行。"
+                f"详情：{e}") from e
         if resp.status_code != 200:
             # ComfyUI 校验失败会把具体哪个节点哪一项不对写在 body 里，原样透出去
             raise ProviderError(f"ComfyUI 拒绝了工作流（{resp.status_code}）：{resp.text[:400]}")
@@ -370,8 +365,8 @@ class ComfyUIProvider(BaseProvider):
                 raise ProviderError(f"本地 ComfyUI 状态异常（{r.status_code}）")
         except requests.RequestException as e:
             raise ProviderError(
-                f"本地 ComfyUI 没启动（{self.base_url}）。请先运行 ComfyUI，"
-                f"或改用云端 provider。原始错误：{e}"
+                f"本地 ComfyUI 没启动（{self.base_url}）。先启动 ComfyUI，或改用云端 provider。"
+                f"详情：{e}"
             ) from e
         free = _gpu_free_mb()
         if free is not None and free < need_mb:
@@ -385,69 +380,8 @@ class ComfyUIProvider(BaseProvider):
                     "或改用纯文本出片（不带参考图只需 0.7GB，更省显存）。"
                 )
 
-    @staticmethod
-    def _size_for(resolution: str) -> tuple[int, int]:
-        """分辨率档位 -> (width, height)。
-
-        8GB 卡（RTX 5060）实测（2026-11-26）：T2V 640×368 / 25 帧 / 4 步，
-        显存充裕约 35 秒，桌面程序占满显存时 158.8 秒。像素越多越慢，
-        本地档默认降一档，宁可慢一点也不让人等半小时。
-        """
-        r = (resolution or "").lower()
-        if r == "720p":
-            return 832, 480
-        # 368 = 23*16，Wan 要求 16 的倍数，且最接近 16:9
-        return 640, 368
-
-    @staticmethod
-    def _length_for(duration: float) -> int:
-        """秒 -> 帧数。Wan 要求 4n+1，16fps。"""
-        frames = int(round(float(duration or 5.0) * 16))
-        frames = max(17, min(frames, 121))
-        return ((frames - 1) // 4) * 4 + 1
-
-    def _build_workflow(self, req: GenRequest) -> dict:
-        w, h = self._size_for(req.resolution)
-        length = self._length_for(req.duration)
-        seed = int(req.seed if req.seed is not None else time.time()) % (2 ** 31)
-        wf = {
-            "1": {"class_type": "UNETLoader",
-                  # fp8 权重：fp16 在 8GB 卡上跑 81 帧会被迫来回换页，
-                  # 实测 fp16 45~88s/步，fp8 降到 20~30s/步
-                  "inputs": {"unet_name": _UNET, "weight_dtype": "fp8_e4m3fn"}},
-            "2": {"class_type": "CLIPLoader",
-                  "inputs": {"clip_name": _TEXT_ENCODER, "type": "wan", "device": "default"}},
-            "3": {"class_type": "VAELoader", "inputs": {"vae_name": _VAE}},
-            "4": {"class_type": "CLIPTextEncode",
-                  "inputs": {"text": req.prompt, "clip": ["2", 0]}},
-            "5": {"class_type": "CLIPTextEncode",
-                  "inputs": {"text": (req.negative or _NEGATIVE), "clip": ["2", 0]}},
-            "7": {"class_type": "EmptyHunyuanLatentVideo",
-                  "inputs": {"width": w, "height": h, "length": length, "batch_size": 1}},
-            "8": {"class_type": "KSampler",
-                  "inputs": {"model": ["6", 0], "seed": seed, "steps": _STEPS, "cfg": _CFG,
-                             "sampler_name": _SAMPLER, "scheduler": "simple",
-                             "positive": ["4", 0], "negative": ["5", 0],
-                             "latent_image": ["7", 0], "denoise": 1.0}},
-            "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}},
-            "10": {"class_type": "CreateVideo", "inputs": {"images": ["9", 0], "fps": 16.0}},
-            "11": {"class_type": "SaveVideo",
-                   "inputs": {"video": ["10", 0], "filename_prefix": "bee-studio",
-                              "format": "mp4", "codec": "h264"}},
-        }
-        # 蒸馏档：在 UNET 后面挂 4 步 LoRA，再交给 ModelSamplingSD3
-        model_src: list = ["1", 0]
-        if _TURBO and _LORA:
-            wf["12"] = {"class_type": "LoraLoaderModelOnly",
-                        "inputs": {"model": ["1", 0], "lora_name": _LORA,
-                                   "strength_model": 1.0}}
-            model_src = ["12", 0]
-        wf["6"] = {"class_type": "ModelSamplingSD3",
-                   "inputs": {"model": model_src, "shift": _SHIFT}}
-        return wf
-
     # ------------------------------------------------------------------
-    # Wan2.2 TI2V-5B（带参考图时走这条）
+    # Wan2.2 TI2V-5B（文本与带图都走这条）
     # ------------------------------------------------------------------
     @staticmethod
     def _size_for_22(resolution: str) -> tuple[int, int]:
@@ -506,7 +440,7 @@ class ComfyUIProvider(BaseProvider):
                     timeout=60,
                 )
         except requests.RequestException as e:
-            raise ProviderError(f"参考图上传失败：{e}") from e
+            raise ProviderError(f"参考图上传失败。详情：{e}") from e
         if resp.status_code != 200:
             raise ProviderError(f"参考图上传失败（{resp.status_code}）：{resp.text[:200]}")
         try:
@@ -519,16 +453,19 @@ class ComfyUIProvider(BaseProvider):
             raise ProviderError(f"参考图上传返回没有 name：{info}")
         return f"{sub}/{name}" if sub else name
 
-    def _build_workflow_22(self, req: GenRequest, image_name: str) -> dict:
+    def _build_workflow_22(self, req: GenRequest, image_name: str | None = None) -> dict:
         """按 ComfyUI 官方 5B 模板拼工作流。
 
         参数来自官方模板 video_wan2_2_5B_ti2v.json：
         steps=20 / cfg=5 / uni_pc / simple / shift=8 / 24fps。
+
+        image_name 为空时不接 LoadImage / start_image ——
+        Wan22ImageToVideoLatent 的 start_image 是可选参数，缺省即纯文本 T2V。
         """
         w, h = self._size_for_22(req.resolution)
         length = self._length_for_22(req.duration)
         seed = int(req.seed if req.seed is not None else time.time()) % (2 ** 31)
-        return {
+        wf = {
             "1": {"class_type": "UNETLoader",
                   # fp16 权重 10GB，8GB 卡必须按 fp8 载入
                   "inputs": {"unet_name": _UNET_22, "weight_dtype": "fp8_e4m3fn"}},
@@ -539,11 +476,9 @@ class ComfyUIProvider(BaseProvider):
                   "inputs": {"text": req.prompt, "clip": ["2", 0]}},
             "5": {"class_type": "CLIPTextEncode",
                   "inputs": {"text": (req.negative or _NEGATIVE), "clip": ["2", 0]}},
-            "12": {"class_type": "LoadImage", "inputs": {"image": image_name}},
             "7": {"class_type": "Wan22ImageToVideoLatent",
                   "inputs": {"vae": ["3", 0], "width": w, "height": h,
-                             "length": length, "batch_size": 1,
-                             "start_image": ["12", 0]}},
+                             "length": length, "batch_size": 1}},
             "6": {"class_type": "ModelSamplingSD3",
                   "inputs": {"model": ["1", 0], "shift": _SHIFT_22}},
             "8": {"class_type": "KSampler",
@@ -555,9 +490,14 @@ class ComfyUIProvider(BaseProvider):
             "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}},
             "10": {"class_type": "CreateVideo", "inputs": {"images": ["9", 0], "fps": _FPS_22}},
             "11": {"class_type": "SaveVideo",
-                   "inputs": {"video": ["10", 0], "filename_prefix": "bee-studio-5b",
+                   "inputs": {"video": ["10", 0],
+                              "filename_prefix": "bee-studio-5b" if image_name else "bee-studio-5b-t2v",
                               "format": "mp4", "codec": "h264"}},
         }
+        if image_name:
+            wf["12"] = {"class_type": "LoadImage", "inputs": {"image": image_name}}
+            wf["7"]["inputs"]["start_image"] = ["12", 0]
+        return wf
 
     def _build_workflow_svd(self, req: GenRequest, image_name: str) -> dict:
         """SVD XT 1.1 快出档（官方 video_svd 模板）。

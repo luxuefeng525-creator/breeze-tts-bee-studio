@@ -1,9 +1,9 @@
 # coding: utf-8
-"""成本估算接口：is_image 必须真的改变报价档位。
+"""成本估算接口：本地档必须报 Wan2.2 TI2V-5B 的真实档位。
 
-背景（2026-11-26）：前端成本面板原先不传 is_image，后端也不解析，导致
-本地带图出片（Wan2.2 5B，实测 305 秒）被报成 1.3B 纯文本的「35 秒」。
-这条测试锁住「参数真的生效」，防止哪天又被漏掉。
+背景（2026-11-26）：本地带图出片（Wan2.2 5B，实测 305 秒）曾被报成
+1.3B 纯文本的「35 秒」，严重低估。2026-11-29 起文本也改走 5B，
+两档报价一致，测试锁住这个口径，防止又被改回「快路径」。
 """
 from __future__ import annotations
 
@@ -47,12 +47,12 @@ def _get(url):
         return e.code, json.loads(e.read() or b"{}")
 
 
-def test_text_mode_reports_fast_path(base_url):
+def test_text_mode_reports_wan22_estimate(base_url):
     code, d = _get(base_url + "/api/cost/estimate?provider=comfyui&resolution=480p&duration=5")
     assert code == 200
-    # 纯文本走 1.3B 4 步蒸馏，是分钟以内的档
-    assert d["eta_sec"] < 120, d
-    assert "纯文本" in d["notes"]
+    # 文本也走 Wan2.2 TI2V-5B：报价按 5 分钟档，不能再报「35 秒」
+    assert d["eta_sec"] >= 300, d
+    assert "Wan2.2" in d["notes"] and "5 分钟" in d["notes"], d["notes"]
     assert d["supports_image_input"] is True
 
 
@@ -61,7 +61,7 @@ def test_image_mode_reports_five_minutes(base_url):
         base_url
         + "/api/cost/estimate?provider=comfyui&resolution=480p&duration=5&is_image=1")
     assert code == 200
-    # 带图走 5B，实测约 305 秒；报价不能低于 300 秒，否则就是低估
+    # 带图同样走 5B，实测约 305 秒；报价不能低于 300 秒，否则就是低估
     assert d["eta_sec"] >= 300, d
     assert "与片长" in d["notes"], d["notes"]
     assert "5 分钟" in d["notes"], d["notes"]
@@ -76,20 +76,21 @@ def test_truthy_forms_of_is_image(base_url, flag):
     assert d["eta_sec"] >= 300, (flag, d)
 
 
-def test_image_mode_differs_from_text_mode(base_url):
+def test_image_and_text_modes_share_same_wan22_estimate(base_url):
+    """文本与带图都用 5B，报价应完全一致（不再有「纯文本快档」）。"""
     _, text = _get(
         base_url + "/api/cost/estimate?provider=comfyui&resolution=480p&duration=5&is_image=0")
     _, img = _get(
         base_url + "/api/cost/estimate?provider=comfyui&resolution=480p&duration=5&is_image=1")
-    assert img["eta_sec"] > text["eta_sec"] * 3, (text["eta_sec"], img["eta_sec"])
-    assert img["notes"] != text["notes"]
+    assert text["eta_sec"] == img["eta_sec"] == 300.0, (text["eta_sec"], img["eta_sec"])
+    assert text["notes"] == img["notes"]
 
 
-def test_compare_honours_is_image(base_url):
-    """四家对比用的是同一个 is_image 口径，否则本地档会被低估成 35 秒。"""
+def test_compare_reports_same_estimate_for_both_modes(base_url):
+    """四家对比同样按 5B 口径，两档不能出现「文本 35 秒 / 带图 5 分钟」的分裂。"""
     _, text = _get(base_url + "/api/cost/compare?resolution=480p&duration=5")
     _, img = _get(base_url + "/api/cost/compare?resolution=480p&duration=5&is_image=1")
     t = next(q for q in text if q["provider"] == "comfyui")
     i = next(q for q in img if q["provider"] == "comfyui")
-    assert i["eta_sec"] > t["eta_sec"] * 3, (t, i)
+    assert t["eta_sec"] == i["eta_sec"] == 300.0, (t, i)
 

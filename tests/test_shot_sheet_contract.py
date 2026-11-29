@@ -264,6 +264,25 @@ def test_emotion_color_and_res_downgrade_are_visible() -> None:
     assert "_markPlatformResManual(getActiveProject())" in SRC
 
 
+def test_toast_text_is_readable_on_panel() -> None:
+    """toast 用深色面板底，必须显式给字色。
+
+    tokens.css 的 .toast 是「浅底深字」反色胶囊；本页只覆盖了背景，
+    字色仍继承深色 → 实测 #0F1013 字 on #17181C 底，等于看不见。
+    """
+    block = SRC[SRC.index(".toast {"):]
+    block = block[:block.index("}")]
+    assert "color: var(--text)" in block, "toast 未显式指定字色，会继承 tokens.css 的深色字"
+    assert "word-break: break-word" in block
+    # 长错误不能 3 秒就消失：展示时长按字数放大，并支持点击关闭
+    assert "Math.min(12000, Math.max(3200" in SRC
+    assert "t.addEventListener('click', (e) => {" in SRC
+    # urllib3/堆栈收进「详情」：点详情不关提示，展开时暂停自动消失
+    assert "d.className = 'toast-detail'" in SRC
+    assert "if (e.target.closest('.toast-detail')) return;" in SRC
+    assert "detail.addEventListener('toggle'" in SRC
+
+
 def test_production_pipeline_and_upload_entry_exist() -> None:
     """制作流水线：六步 + 下一步 CTA；定妆图上传入口不能再藏起来。"""
     assert 'id="pipeNext"' in SRC
