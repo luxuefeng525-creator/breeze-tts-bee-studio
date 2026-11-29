@@ -735,6 +735,14 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   text-align: center; max-width: 92%;
   font-variant-numeric: tabular-nums; line-height: 1.5;
 }
+/* 生成中的停止入口：本地长片跑起来可能几十分钟，必须能停 */
+.gen-progress .gp-cancel {
+  padding: 2px 12px; font-size: var(--font-xs); cursor: pointer;
+  color: var(--text-muted); background: transparent;
+  border: 1px solid var(--border); border-radius: 999px;
+}
+.gen-progress .gp-cancel:hover { color: #ff8a7a; border-color: rgba(231,76,60,.55); }
+.shot-actions .btn-xs:disabled { opacity: .6; cursor: not-allowed; }
 .gen-fail {
   color: var(--text-muted); font-size: var(--font-xs);
   padding: var(--space-3); text-align: center;
@@ -2668,6 +2676,62 @@ function videoProgress(pr = {}, q = {}) {
   return { pct: 3, label: '排队中…' };
 }
 
+// 生成中的镜头卡：按钮变「生成中…」并禁用，避免一镜被重复提交成多条排队任务
+function setShotGenerating(card, on) {
+  if (!card) return;
+  card.classList.toggle('generating', on);
+  const btn = card.querySelector('[data-action="video"]');
+  const gear = card.querySelector('[data-action="video-settings"]');
+  if (btn) {
+    if (on) {
+      if (!btn.dataset.idleLabel) btn.dataset.idleLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '⏳ 生成中…';
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.idleLabel) {
+        btn.textContent = btn.dataset.idleLabel;
+        delete btn.dataset.idleLabel;
+      }
+    }
+  }
+  if (gear) gear.disabled = on;
+}
+
+// 进度条里挂一个「停止生成」；同一个 job 只绑一次
+function ensureCancelButton(preview, jobId, shot, card) {
+  if (!preview || !jobId) return;
+  let btn = preview.querySelector('.gp-cancel');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gp-cancel';
+    btn.textContent = '停止生成';
+    preview.appendChild(btn);
+  }
+  if (btn.dataset.job !== jobId) {
+    btn.dataset.job = jobId;
+    btn.onclick = (e) => { e.stopPropagation(); cancelVideoJob(jobId, shot, card); };
+  }
+}
+
+async function cancelVideoJob(jobId, shot, card) {
+  if (!jobId) return false;
+  if (!confirm('停止这一镜的生成？\n\n排队中的任务会从队列移除；正在跑的会被中断，已出的进度作废。')) return false;
+  try {
+    await apiBT('/api/video/cancel/' + jobId, { method: 'POST' });
+    shot._videoCanceled = true;
+    const preview = card && card.querySelector('.shot-preview');
+    if (preview) preview.innerHTML = '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>';
+    setShotGenerating(card, false);
+    showToast('⏹ 已停止这一镜的生成', 'info');
+    return true;
+  } catch (e) {
+    showToast('取消失败：' + (e.message || '网络错误'), 'error');
+    return false;
+  }
+}
+
 // 进度条只长在镜头卡的图片区：刷新或切回项目后，把仍在跑的任务画回它自己的卡片，
 // 不再在顶部单开一条 —— 用户要的是「这张图跑到哪了」。
 const JobResume = (() => {
@@ -2733,9 +2797,18 @@ const JobResume = (() => {
       const card = cardOf(shot.id);
       if (poll.status === 'failed') {
         const pv = card && card.querySelector('.shot-preview');
-        if (pv) pv.innerHTML = '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';
-        if (card) card.classList.remove('generating');
-        showToast(`❌ 第 ${shot.num} 镜生成失败：${poll.error || '未知原因'}`, 'error');
+        const canceled = String(poll.error || '').includes('已取消');
+        if (pv) pv.innerHTML = canceled
+          ? '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>'
+          : '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';
+        setShotGenerating(card, false);
+        if (canceled) {
+          // 取消时 cancelVideoJob 已经提示过，接回线程不再重复报
+          if (!shot._videoCanceled) showToast(`⏹ 第 ${shot.num} 镜已停止生成`, 'info');
+          shot._videoCanceled = true;
+        } else {
+          showToast(`❌ 第 ${shot.num} 镜生成失败：${poll.error || '未知原因'}`, 'error');
+        }
         busyShots.delete(shot.id);
         return;
       }
@@ -2743,8 +2816,9 @@ const JobResume = (() => {
       const elapsed = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
       const { pct, label } = videoProgress(poll.progress || {}, poll.queue || {});
       if (card) {
-        card.classList.add('generating');
+        setShotGenerating(card, true);
         paint(card, `${label} · 已用 ${elapsed}（预计 ${isLocal ? '3–10 分钟' : '90–180 秒'}）`, pct);
+        ensureCancelButton(card.querySelector('.shot-preview'), job.job_id, shot, card);
       }
     }
     busyShots.delete(shot.id);
@@ -5602,7 +5676,8 @@ async function generateVideo(shotId, cardEl) {
     </div>`;
   showToast(`🎬 调用 ${PROV_LABEL[shot.provider] || shot.provider} 生成画面（${shot.res} · ${shot.duration}s）...`, 'info');
   // 提交期间锁住这个镜头卡：连点两下会建两个任务，白烧一次显卡
-  genCard.classList.add('generating');
+  shot._videoCanceled = false;
+  setShotGenerating(genCard, true);
 
   // 2. 发起任务（时长吸附到模型支持的档位）
   // 本地 5B 是 121 帧 @24fps ≈ 5.04 秒的物理上限，摆 10/15/20 秒只会让用户以为能出那么长。
@@ -5658,14 +5733,16 @@ async function generateVideo(shotId, cardEl) {
       let msg = String(resp.status);
       try { const j = await resp.json(); msg = j.error || j.detail || j.message || msg; } catch {}
       showToast('❌ ' + msg, 'error');
-      genCard.classList.remove('generating');
+      setShotGenerating(genCard, false);
       return false;
     }
     const j = await resp.json();
     jobId = j.job_id;
+    // 任务真建好之后才挂「停止生成」：还没提交时取消了也没东西可停
+    ensureCancelButton(preview, jobId, shot, genCard);
   } catch (err) {
     showToast('❌ 发起失败: ' + err.message, 'error');
-    genCard.classList.remove('generating');
+    setShotGenerating(genCard, false);
     return false;
   }
 
@@ -5673,7 +5750,9 @@ async function generateVideo(shotId, cardEl) {
   const deadline = Date.now() + (isLocal ? 1800_000 : 200_000);
   let lastVideoUrl = '', lastCost = 0;
   while (Date.now() < deadline) {
+    if (shot._videoCanceled) return false;
     await new Promise(r => setTimeout(r, 5000));
+    if (shot._videoCanceled) return false;
     try {
       const poll = await apiBT('/api/video/poll/' + jobId);
       if (poll.status === 'succeeded') {
@@ -5681,9 +5760,15 @@ async function generateVideo(shotId, cardEl) {
         lastCost = poll.actual_cost || 0;
         break;
       } else if (poll.status === 'failed') {
+        if (String(poll.error || '').includes('已取消') || shot._videoCanceled) {
+          showToast('⏹ 这一镜已停止生成', 'info');
+          preview.innerHTML = '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>';
+          setShotGenerating(genCard, false);
+          return false;
+        }
         showToast('❌ 生成失败: ' + (poll.error || '未知原因'), 'error');
         preview.innerHTML = '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';
-        genCard.classList.remove('generating');
+        setShotGenerating(genCard, false);
         return false;
       }
       // 真实进度：ComfyUI /ws 的 progress 事件（value/max 为采样步数）
@@ -5715,7 +5800,7 @@ async function generateVideo(shotId, cardEl) {
   } else {
     showToast(`⏱️ 生成超时（>${isLocal ? '30 分钟' : '200s'}），可稍后重试`, 'warn');
     preview.innerHTML = '<div class="gen-fail">生成超时，点镜头卡的 🎬 重试</div>';
-    genCard.classList.remove('generating');
+    setShotGenerating(genCard, false);
     return false;
   }
   renderStoryboard();

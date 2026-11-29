@@ -171,6 +171,44 @@ def test_video_job_keeps_shot_binding(tmp_path, monkeypatch):
     assert job2["project_id"] == "p1" and job2["shot_id"] == "s1"
 
 
+def test_cancel_prompt_deletes_pending_and_interrupts_running(monkeypatch):
+    """用户手动停止：排队中的删队列，正在跑的才 interrupt。
+
+    interrupt 会中断「当前正在跑的那个」，所以队列里找不到它时**不能**发，
+    否则会误杀别人的任务。
+    """
+    import api.providers.comfyui as C
+
+    calls = {}
+
+    class Resp:
+        status_code = 200
+        def json(self):
+            return {
+                "queue_running": [["1", "run-1", {}, {}, []]],
+                "queue_pending": [["2", "pend-1", {}, {}, []]],
+            }
+
+    monkeypatch.setattr(C.requests, "get", lambda url, timeout=10: Resp())
+
+    def fake_post(url, json=None, timeout=10):
+        calls[url.rsplit("/", 1)[-1]] = json
+        return Resp()
+
+    monkeypatch.setattr(C.requests, "post", fake_post)
+
+    assert C.cancel_prompt("pend-1") == {"ok": True, "where": "pending"}
+    assert calls.get("queue") == {"delete": ["pend-1"]}
+
+    assert C.cancel_prompt("run-1") == {"ok": True, "where": "running"}
+    assert calls.get("interrupt") == {"prompt_id": "run-1"}
+
+    calls.clear()
+    res = C.cancel_prompt("not-mine")
+    assert res["ok"] is False and res["reason"] == "not-in-queue"
+    assert not calls, "队列里没有它时不应该发 interrupt"
+
+
 def test_poll_timeout_extends_while_still_in_comfy_queue(tmp_path, monkeypatch):
     """预算到期时只要队列里还在，就不能判 failed。
 
@@ -217,6 +255,35 @@ def test_poll_timeout_extends_while_still_in_comfy_queue(tmp_path, monkeypatch):
     assert checks["n"] >= 3, checks
     assert job["status"] == "failed"
     assert job["error"].startswith("轮询超时")
+
+
+def test_canceled_job_makes_poller_exit(tmp_path, monkeypatch):
+    """用户取消后，轮询线程要立刻退出，别把 failed 又写回 running。"""
+    import api.router as R
+
+    monkeypatch.setattr(R, "_DB_PATH", tmp_path / "tasks.db")
+    monkeypatch.setattr(R, "_db_ready", False)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(R.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(R.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+
+    R._video_job_write({
+        "job_id": "cancel-1", "provider": "comfyui", "provider_label": "本地",
+        "status": "running", "video_url": "", "actual_cost": 0.0, "error": "",
+        "prompt": "x", "resolution": "480p", "duration": 5.0, "poll_count": 0,
+    })
+    R._CANCELED.add("cancel-1")
+
+    calls = {"poll": 0}
+
+    class FakeProv:
+        def poll(self, result, job_id):
+            calls["poll"] += 1
+            return GenResult(job_id=job_id, status="running")
+
+    R._poll_video_job(FakeProv(), "cancel-1", GenResult(job_id="cancel-1"), 60)
+    assert calls["poll"] == 0, "取消后不该再轮询"
+    assert "cancel-1" not in R._CANCELED
 
 
 def test_generate_rejects_remote_image_url(monkeypatch):

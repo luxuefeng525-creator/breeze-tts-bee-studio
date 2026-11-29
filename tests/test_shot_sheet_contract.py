@@ -367,6 +367,23 @@ def test_export_landing_page_and_assets_hint() -> None:
     assert "没有可以不建" in SRC
 
 
+def test_shot_card_has_generation_protection_and_cancel() -> None:
+    """重新生成的保护：生成中按钮禁用 + 预览区能停止。
+
+    本地单卡长片可能跑几十分钟；没有取消入口只能等，重复点击又会排进队列。
+    """
+    assert "function setShotGenerating(" in SRC
+    assert "btn.disabled = true" in SRC and "⏳ 生成中…" in SRC
+    assert "function ensureCancelButton(" in SRC and "gp-cancel" in SRC
+    assert "async function cancelVideoJob(" in SRC
+    assert "/api/video/cancel/" in SRC
+    # 取消后不能当失败处理
+    assert "includes('已取消')" in SRC
+    router = (HTML.resolve().parents[1] / "api" / "router.py").read_text(encoding="utf-8")
+    assert '"api", "video", "cancel"' in router
+    assert "_CANCELED" in router
+
+
 def test_production_pipeline_and_upload_entry_exist() -> None:
     """制作流水线：六步 + 下一步 CTA；定妆图上传入口不能再藏起来。"""
     assert 'id="pipeNext"' in SRC

@@ -893,3 +893,32 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 截图 | 真实浏览器 | `visual/understandable-ui/shot-card-generate-gear-1440x900.png`、`export-done-modal-1440x900.png` |
 | 契约 | `pytest tests/test_shot_sheet_contract.py -q` | 29 passed（新增 2 条：出片入口、落地页与提示） |
 | 全量回归 | `pytest -q` | 724 passed / 32 deselected（49.37s） |
+
+## 34. 镜头卡「重新生成」保护 + 停止生成（2026-11-30）
+
+用户原话：「先做镜头卡预览区的『重新生成』保护」。
+
+1. 生成中锁卡：出片按钮变 `⏳ 生成中…` 并 `disabled`，齿轮同时禁用；
+   结束（成功/失败/超时/取消）恢复原按钮文案。之前只有 `.generating` 类 + toast 拦截，
+   按钮看起来仍可点。
+2. 停止生成：进度条下方加「停止生成」，二次确认后 `POST /api/video/cancel/{job_id}`。
+   - ComfyUI：排队中的 `POST /queue {"delete":[prompt_id]}`；正在跑的才 `POST /interrupt`
+     （先核对 running 的 prompt 就是它，避免误杀别人的任务）。
+   - 服务端把任务写 `failed / 已取消（用户手动停止）`，并把 job 放进 `_CANCELED`，
+     轮询线程下一轮直接退出，不会把 failed 覆盖回 running。
+3. 取消不当失败：前端见到「已取消」显示「已停止，点生成画面可重新开始」+ info toast；
+   取消动作本身只提示一次（接回线程不重复报）。
+4. 刷新后接回的任务同样显示进度与停止入口（`ensureCancelButton` 按 job 绑定一次）。
+
+真实验证：
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 生成中按钮 | 临时 running 任务 + 刷新 | `⏳ 生成中…`、`disabled=true`，齿轮也禁用；预览区「停止生成」 |
+| 取消 | 点「停止生成」 | 预览变「已停止…」；按钮恢复 `② 重新生成 · 480p · 免费` 且可点；toast 只有一条 |
+| 服务端状态 | 查库 | `failed / 已取消（用户手动停止）` |
+| 不在队列 | 任务不在 ComfyUI 队列时取消 | 仍标记 canceled，不发 interrupt（单测覆盖） |
+| 轮询退出 | `test_canceled_job_makes_poller_exit` | 取消后 `poll` 调用 0 次 |
+| 截图 | 真实浏览器 | `visual/understandable-ui/generating-protection-1440x900.png` |
+| 契约/单测 | `pytest tests/test_comfyui_provider.py tests/test_shot_sheet_contract.py -q` | 58 passed |
+| 全量回归 | `pytest -q` | 727 passed / 32 deselected（49.73s） |

@@ -32,6 +32,8 @@ _DB_PATH = _ROOT / "data" / "bee_tasks.db"
 _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 _db_lock = threading.Lock()
 _db_ready = False
+# 用户手动取消的任务：轮询线程看到就停，别再把 failed 覆盖回 running
+_CANCELED: set[str] = set()
 
 
 def _db_init() -> None:
@@ -285,6 +287,9 @@ def _poll_video_job(prov, job_id: str, result, budget: float) -> None:
     while True:
         deadline = time.time() + budget
         while time.time() < deadline:
+            if job_id in _CANCELED:
+                _CANCELED.discard(job_id)
+                return
             time.sleep(5)
             try:
                 r = prov.poll(result, job_id)
@@ -1687,6 +1692,33 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
         return True
 
     # ---- /api/video/generate ----
+    # ---- POST /api/video/cancel/{job_id} —— 用户手动停止出片 ----
+    if len(parts) == 4 and parts[0:3] == ["api", "video", "cancel"]:
+        jid = parts[3]
+        job = _video_job_read(jid)
+        if not job:
+            _h_json(h, {"error": f"job {jid} not found"}, 404)
+            return True
+        if str(job.get("status") or "") in ("succeeded", "failed"):
+            _h_json(h, {"ok": False, "error": "任务已经结束，不用再取消"}, 409)
+            return True
+        where, note = "", ""
+        if str(job.get("provider") or "") == "comfyui":
+            try:
+                from api.providers.comfyui import cancel_prompt
+                res = cancel_prompt(jid) or {}
+                where = str(res.get("where") or "")
+                if not res.get("ok"):
+                    note = f"ComfyUI 队列里没有它（{res.get('reason') or 'unknown'}）"
+            except Exception as e:
+                note = _clip_reason(f"取消请求失败：{e}", 120)
+        _CANCELED.add(jid)
+        job["status"] = "failed"
+        job["error"] = "已取消（用户手动停止）"
+        _video_job_write(job)
+        _h_json(h, {"ok": True, "where": where, "note": note})
+        return True
+
     if parts == ["api", "video", "generate"]:
         provider = body.get("provider", "jimeng")
         resolution = body.get("resolution", "720p")

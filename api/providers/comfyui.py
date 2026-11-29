@@ -279,6 +279,45 @@ def queue_state(job_id: str) -> dict:
     return {}
 
 
+def cancel_prompt(job_id: str) -> dict:
+    """取消这个 prompt：排队中的从队列删掉，正在跑的才发 interrupt。
+
+    本地单卡一条长片可能跑几十分钟，没有取消入口只能等 —— 但 interrupt 会中断
+    「当前正在跑的那个」，所以必须先确认 running 的 prompt 就是它，否则宁可不动。
+    """
+    jid = str(job_id or "")
+    if not jid:
+        return {"ok": False, "reason": "no-id"}
+    try:
+        q = requests.get(f"{_base_url()}/queue", timeout=10).json() or {}
+    except (requests.RequestException, ValueError):
+        return {"ok": False, "reason": "queue-unreachable"}
+    running = q.get("queue_running") or []
+    pending = q.get("queue_pending") or []
+
+    def _is(item) -> bool:
+        return isinstance(item, (list, tuple)) and len(item) > 1 and str(item[1]) == jid
+
+    try:
+        if any(_is(x) for x in pending):
+            r = requests.post(f"{_base_url()}/queue", json={"delete": [jid]}, timeout=10)
+            if r.status_code == 200:
+                with _PROGRESS_LOCK:
+                    _PROGRESS.pop(jid, None)
+                return {"ok": True, "where": "pending"}
+            return {"ok": False, "reason": f"delete-{r.status_code}"}
+        if any(_is(x) for x in running):
+            r = requests.post(f"{_base_url()}/interrupt", json={"prompt_id": jid}, timeout=10)
+            if r.status_code == 200:
+                with _PROGRESS_LOCK:
+                    _PROGRESS.pop(jid, None)
+                return {"ok": True, "where": "running"}
+            return {"ok": False, "reason": f"interrupt-{r.status_code}"}
+    except requests.RequestException as e:
+        return {"ok": False, "reason": str(e)[:120]}
+    return {"ok": False, "reason": "not-in-queue"}
+
+
 class ComfyUIProvider(BaseProvider):
     name = "comfyui"
     label = "本地 ComfyUI（免费 / Wan2.2 TI2V-5B）"
