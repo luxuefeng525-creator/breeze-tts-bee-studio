@@ -323,6 +323,61 @@ def test_canceled_job_keeps_cancel_reason(tmp_path, monkeypatch):
     assert job["error"] == "已取消（用户手动停止）"
 
 
+def test_vram_state_reads_system_stats(monkeypatch):
+    """显存占用来自 /system_stats：used = total - free（整卡），另有 ComfyUI 自己的 torch 占用。
+
+    2026-11-30：停止生成要回答「显卡还占着多少」，超时兜底也要能区分
+    「真停了」与「队列卡住但显存还在」。
+    """
+    import api.providers.comfyui as C
+
+    C._VRAM_CACHE.update({"t": 0.0, "v": {}})
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"devices": [{"vram_total": 8 * 1024 ** 3,
+                                 "vram_free": 2 * 1024 ** 3,
+                                 "torch_vram_total": 5 * 1024 ** 3}]}
+
+    monkeypatch.setattr(C.requests, "get", lambda url, timeout=3: Resp())
+    v = C.vram_state()
+    assert v["total_mb"] == 8192
+    assert v["free_mb"] == 2048
+    assert v["used_mb"] == 6144
+    assert v["torch_used_mb"] == 5120
+
+
+def test_vram_state_returns_empty_when_unreachable(monkeypatch):
+    import requests
+
+    import api.providers.comfyui as C
+
+    C._VRAM_CACHE.update({"t": 0.0, "v": {}})
+
+    def boom(url, timeout=3):
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr(C.requests, "get", boom)
+    assert C.vram_state() == {}
+
+
+def test_vram_state_returns_empty_without_devices(monkeypatch):
+    import api.providers.comfyui as C
+
+    C._VRAM_CACHE.update({"t": 0.0, "v": {}})
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"devices": []}
+
+    monkeypatch.setattr(C.requests, "get", lambda url, timeout=3: Resp())
+    assert C.vram_state() == {}
+
+
 def test_generate_rejects_remote_image_url(monkeypatch):
     """本地只吃 file: 路径；外链不下载、不静默忽略，明确报错。"""
     from api.providers import GenRequest, ProviderError

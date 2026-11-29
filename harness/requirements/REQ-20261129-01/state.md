@@ -70,6 +70,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 列宽回退 280px：保留预览 96px 与卡片密度，1440 回到两列、卡片 288px（见 02-test §38）
 - [x] 采样中中断验证：step 6/20 打断，8s 清队列、history 记 execution_interrupted、无半截产物（见 02-test §39）
 - [x] 停止文案分两段：先「正在停止 · 等当前采样步结束」，ComfyUI 队列真清空后才「已停止」并解锁（见 02-test §40）
+- [x] 读取 ComfyUI 显存占用：vram_state() + poll.gpu + 停止中显示「显存 x/y GB」，超时兜底不再谎报已停止（见 02-test §41）
 
 ## 2. 阻塞
 

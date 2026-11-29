@@ -2733,20 +2733,40 @@ async function cancelVideoJob(jobId, shot, card) {
   }
   // ComfyUI 的 interrupt 只在当前采样步结束时生效（720p 实测要等约 4 分钟）。
   // 队列里还有它就继续说「正在停止」，别提前几秒/几分钟报「已停止」。
-  if (preview) preview.innerHTML = '<div class="gen-fail">正在停止 · 等当前采样步结束</div>';
+  // 显存（poll 回传的 gpu）一起显示：用户能看见显卡到底还占着多少。
+  const gpuText = (g) => (g && g.used_mb > 0 && g.total_mb > 0)
+    ? `显存 ${(g.used_mb / 1024).toFixed(1)}/${(g.total_mb / 1024).toFixed(1)} GB`
+    : '';
+  let lastGpu = null;
+  const setStopping = (extra) => {
+    if (!preview) return;
+    const txt = '正在停止 · 等当前采样步结束' + (extra ? ' · ' + extra : '');
+    const el = preview.querySelector('.gen-fail');
+    if (el) el.textContent = txt;
+    else preview.innerHTML = `<div class="gen-fail">${txt}</div>`;
+  };
+  setStopping(gpuText(lastGpu));
   showToast('⏹ 正在停止这一镜，等当前采样步结束', 'info');
   const t0 = Date.now();
+  let queueCleared = false;
   while (Date.now() - t0 < 15 * 60 * 1000) {
     await new Promise(r => setTimeout(r, 2000));
     let p;
     try { p = await apiBT('/api/video/poll/' + jobId); } catch { continue; }
+    if (p.gpu) lastGpu = p.gpu;
     const qs = (p.queue && p.queue.state) || '';
-    if (qs !== 'running' && qs !== 'queued') break;
+    if (qs !== 'running' && qs !== 'queued') { queueCleared = true; break; }
+    setStopping(gpuText(lastGpu));
   }
   shot._videoCanceling = false;
-  if (preview) preview.innerHTML = '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>';
+  if (preview) {
+    // 15 分钟兜底：队列里还有它就别说「已停止」，把显存占用摆出来让人自己判断
+    preview.innerHTML = queueCleared
+      ? '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>'
+      : `<div class="gen-fail">已取消，但 ComfyUI 仍在收尾${gpuText(lastGpu) ? '（' + gpuText(lastGpu) + '）' : '（队列里还有它）'}；稍后刷新再看</div>`;
+  }
   setShotGenerating(card, false);
-  showToast('⏹ 已停止这一镜的生成', 'info');
+  showToast(queueCleared ? '⏹ 已停止这一镜的生成' : '⏹ 已取消，ComfyUI 可能还在收尾', 'info');
   return true;
 }
 

@@ -1066,3 +1066,31 @@ interrupt 只在当前采样步结束时生效，720p / 121 帧单步耗时长�
 | 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_comfyui_provider.py -q` → 61 passed |
 | 全量回归 | `pytest -q` → 730 passed / 32 deselected（171.38s） |
 
+## 41. 读取 ComfyUI 显存占用（2026-11-30）
+
+用户原话：「请补充读取 ComfyUI 显存占用的逻辑」。
+
+1. `api/providers/comfyui.py` 新增 `vram_state()`：读 ComfyUI `/system_stats` 的 `devices[0]`，
+   返回 `{total_mb, free_mb, used_mb, torch_used_mb}`；`used_mb = total - free`（整卡口径），
+   `torch_used_mb` 是 ComfyUI 自己 CUDA 上下文里的量。失败或没有设备时返回 `{}`。
+   1 秒缓存：轮询每 5 秒一次，多任务并发时不必重复打 ComfyUI。
+2. `GET /api/video/poll` 的 comfyui 分支回传 `gpu`（不再按状态过滤）。
+3. 前端停止流程两级文案：
+   - 停止中每 2 秒轮询，文案追加「显存 7.0/7.9 GB」；
+   - 15 分钟兜底仍是「队列里还有它」时不再谎报已停止，改成
+     「已取消，但 ComfyUI 仍在收尾（显存 x/y GB）；稍后刷新再看」。
+4. 口径说明：ComfyUI 出片完会把权重留在显存里缓存，**显存不降 ≠ 任务还在跑**，
+   判断结束仍以 `/queue` 为准；显存只用于展示和兜底说明。
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 活体读数 | `GET /api/video/poll/{已完成任务}` | `gpu={"total_mb":8123,"used_mb":1216,"torch_used_mb":32}`（空载，非 0 说明读的是整卡） |
+| 单测 | `test_vram_state_*` 三条（正常 / 连接失败 / 无设备） | 64 passed（含契约） |
+| 停止中显存文案 | 注入伪 poll（队列 running + gpu 7.0/7.9 GB）后点停止 | 0.7s「正在停止…」→ 2.7s「正在停止 · 等当前采样步结束 · 显存 7.0/7.9 GB」→ 5.7s「已停止」 |
+| 超时兜底文案 | 契约断言 | `仍在收尾` 分支存在，按 `queueCleared` 分流 |
+| 页面恢复 | 还原 `apiBT` 并重渲染 | 卡片回到原状态，无残留锁 |
+| 全量回归 | `pytest -q` → 733 passed / 32 deselected（60.84s） |
+
+真实取消链路已在 §40 验证；本节只为新增的显存字段做了注入式文案验证，没有为看数字再跑一次出片。
+
+

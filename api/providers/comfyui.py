@@ -279,6 +279,40 @@ def queue_state(job_id: str) -> dict:
     return {}
 
 
+_VRAM_CACHE = {"t": 0.0, "v": {}}
+
+
+def vram_state() -> dict:
+    """ComfyUI 的显存占用（MB）。读 /system_stats，失败返回 {}。
+
+    `vram_free` 是整卡空闲（torch.cuda.mem_get_info），`used = total - free`：
+    出片时能看出显卡是不是真被占着，停止后也能回答「到底停干净没有」。
+    `torch_used_mb` 是 ComfyUI 自己 CUDA 上下文里的量。
+
+    注意：ComfyUI 出片完会把权重留在显存里缓存，显存不降不等于任务还在跑，
+    判断任务是否结束仍以 /queue 为准；这里只做展示与超时兜底说明。
+    1 秒缓存：轮询每 5 秒一次，多个任务同时轮询时没必要重复打 /system_stats。
+    """
+    now = time.time()
+    if now - _VRAM_CACHE["t"] < 1.0:
+        return dict(_VRAM_CACHE["v"])
+    out: dict = {}
+    try:
+        r = requests.get(f"{_base_url()}/system_stats", timeout=3)
+        dev = ((r.json() or {}).get("devices") or [{}])[0] or {}
+        mb = 1024 * 1024
+        total = int(dev.get("vram_total") or 0) // mb
+        free = int(dev.get("vram_free") or 0) // mb
+        torch_used = int(dev.get("torch_vram_total") or 0) // mb
+        if total:
+            out = {"total_mb": total, "free_mb": free,
+                   "used_mb": max(0, total - free), "torch_used_mb": torch_used}
+    except Exception:
+        out = {}
+    _VRAM_CACHE.update({"t": now, "v": out})
+    return dict(out)
+
+
 def cancel_prompt(job_id: str) -> dict:
     """取消这个 prompt：排队中的从队列删掉，正在跑的才发 interrupt。
 

@@ -1257,13 +1257,16 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
         if str(job.get("provider") or "") == "comfyui":
             try:
                 from api.providers.comfyui import (
-                    ensure_progress_ws, queue_state, read_progress,
+                    ensure_progress_ws, queue_state, read_progress, vram_state,
                 )
                 ensure_progress_ws()          # 面板重启后也能接回进度
                 job["progress"] = read_progress(job_id)
                 # 已取消（failed）也要带上队列：interrupt 只在当前采样步结束才生效，
                 # 前端靠 queue.state 判断「还在停」，等到真出队才改口「已停止」。
                 job["queue"] = queue_state(job_id)
+                # 显存也一并回传：停止中的卡片要能显示「显卡还占着多少」，
+                # 超时兜底时也能区分「真停了」与「队列卡住但显存还在」。
+                job["gpu"] = vram_state()
             except Exception:
                 job["progress"] = {}
         _video_job_write(job)

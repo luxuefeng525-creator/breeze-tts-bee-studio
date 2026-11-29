@@ -390,6 +390,10 @@ def test_shot_card_has_generation_protection_and_cancel() -> None:
     # 轮询接口对 failed 的任务也要回传队列，否则前端无法判断何时真停
     assert 'job["queue"] = queue_state(job_id)' in router
     assert 'if job.get("status") == "running":\n                    job["queue"]' not in router
+    # 显存占用：停止中显示「显卡还占着多少」，超时兜底不说假话
+    assert 'job["gpu"] = vram_state()' in router
+    assert "vram_state" in router
+    assert "显存" in SRC and "仍在收尾" in SRC
 
 
 def test_production_pipeline_and_upload_entry_exist() -> None:
