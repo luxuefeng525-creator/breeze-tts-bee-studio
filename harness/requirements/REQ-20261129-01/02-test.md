@@ -995,3 +995,20 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 截图 | 真实浏览器 | `visual/understandable-ui/shot-wall-three-per-screen.png` |
 | 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_ui_contract.py -q` | 36 passed（新增「一屏三张」断言） |
 | 全量回归 | `pytest -q` | 730 passed / 32 deselected（516.90s） |
+
+## 38. 列宽回退到 280px（2026-11-30）
+
+用户原话：「把列宽回退到 280px」。§37 的三列方案在 265px 卡片下把出片按钮挤成两行、
+画面裁得太狠，回退列宽，只保留预览压高与卡片密度。
+
+1. `.storyboard-wall` 列宽下限 240px → 280px：1440 下回到 2 列（各 404px）。
+2. 预览仍 96px、内边距 10px、间距 6px、prompt 外边距 4px 不动。
+3. 契约测试改为断言 `minmax(280px, 1fr)` + `height: 96px`（原来锁的是 240px）。
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 两列 | `agent-browser eval`（1440×900） | `grid-template-columns: 404px ×2` |
+| 卡片高度 | 同上 | 288px（预览 96px，按钮恢复单行） |
+| 可见张数 | 同上 | 首行 2 张完整（bottom 536 < 墙 bottom 772）；第二行 2 张只遮底部 64px |
+| 截图 | 真实浏览器 | `visual/understandable-ui/shot-wall-two-column-280.png` |
+| 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_ui_contract.py -q` | 36 passed |
