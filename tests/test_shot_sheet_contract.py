@@ -338,6 +338,9 @@ def test_production_pipeline_and_upload_entry_exist() -> None:
     # 上传入口：镜头面板 + 角色库每个角色
     assert 'id="uploadRoleImgBtn"' in SRC
     assert "function uploadRoleReference(" in SRC
+    # 场景资产是可选步骤：没有资产不能被卡在第 2 步（2026-11-29 用户反馈）
+    assert "const scenesReady = n > 0 && scenes.length > 0;" in SRC
+    assert "（可跳过）" in SRC
     assert "function ensureProjectRole(" in SRC
     assert 'data-act="upload"' in SRC
     # 点「下一步」要能滚到上传按钮，而不是滚到面板底部

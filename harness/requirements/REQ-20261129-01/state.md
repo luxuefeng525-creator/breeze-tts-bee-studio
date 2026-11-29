@@ -60,6 +60,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 连带修复：轮询预算到期先查 ComfyUI 队列，还在跑就续等，不再误判 failed；两条被误判的任务已救回（见 02-test §28.1）
 - [x] 收口后再改：选中项目持久化 + 项目删除（含二次确认与残留清理）+ 左栏资产库折叠（见 02-test §29）
 - [x] 下一批界面收敛：项目搜索（>8 个项目出现）+ 右栏次要字段收进「更多设置」（见 02-test §30）
+- [x] 流水线：场景资产改为可跳过，不再卡在第 2 步（见 02-test §31）
 
 ## 2. 阻塞
 
@@ -102,6 +103,8 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 项目搜索 | 输入「便利店」/ Esc | PASS（2/33 → 33） | 02-test §30 |
 | 右栏收敛 | 真实浏览器 DOM | PASS（6 个次要字段收进 `#inspMore`，默认收起，字段功能正常） | `visual/understandable-ui/right-panel-collapsed-1440x900.png` |
 | 全量回归（§30 后） | `pytest -q` | PASS（721 passed / 32 deselected / 51.17s） | 02-test §30 |
+| 流水线可跳过 | 真实浏览器（1 场 0 资产） | PASS（第 2 步 done，CTA 进入「定妆」，副文案「（可跳过）」） | `visual/understandable-ui/pipeline-skip-assets-1440x900.png` |
+| 全量回归（§31 后） | `pytest -q` | PASS（721 passed / 32 deselected / 48.90s） | 02-test §31 |
 
 ## 4. 门禁记录
 

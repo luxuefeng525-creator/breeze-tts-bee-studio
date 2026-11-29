@@ -3115,12 +3115,17 @@ function renderPipeline() {
   const vid = shots.filter(s => s.videoUrl).length;
   const cap = shots.filter(s => String(s.caption || '').trim()).length;
   const scenes = (p && p.scenes) || [];
-  const sceneReady = n > 0 && scenes.length > 0 && scenes.every(sc => sc && sc.assetId);
-  const done = [n > 0, sceneReady, n > 0 && approved === n, n > 0 && aud === n,
+  const boundScenes = scenes.filter(sc => sc && sc.assetId).length;
+  // 分场是必需的，绑场景资产是**可选**的：没有资产的用户不该被卡在第 2 步
+  const scenesReady = n > 0 && scenes.length > 0;
+  const sceneReady = scenesReady && boundScenes === scenes.length;
+  const done = [n > 0, scenesReady, n > 0 && approved === n, n > 0 && aud === n,
                 n > 0 && vid === n, n > 0 && cap === n, n > 0 && vid === n];
   const subs = [
     n ? `${n} 个镜头` : '还没有镜头',
-    scenes.length ? `${scenes.length} 场 · ${sceneReady ? '已绑场景' : '待绑场景'}` : '还没有场次',
+    scenes.length
+      ? `${scenes.length} 场 · 场景资产 ${boundScenes}/${scenes.length}${sceneReady ? ' 已绑' : '（可跳过）'}`
+      : '还没有场次',
     n ? `已审首帧 ${approved}/${n} · 有图 ${lookReady}/${n}` : '先有镜头',
     n ? `配音 ${aud}/${n}` : '待生成镜头',
     n ? `画面 ${vid}/${n}` : '待生成镜头',
@@ -3143,8 +3148,8 @@ function renderPipeline() {
   if (!n) {
     label = '写剧本';
     act = () => $('#aiScriptBtn').click();
-  } else if (!sceneReady) {
-    label = '分场·资产：绑定场景资产';
+  } else if (!scenesReady) {
+    label = '分场：新建场次';
     act = () => { setCenterView('scenes'); };
   } else if (lookReady < n) {
     const shot = shots.find(s => !(s.first_frame_url || (firstFrameRole(s) && firstFrameRole(s).ref_image)));

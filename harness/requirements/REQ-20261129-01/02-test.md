@@ -820,3 +820,23 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 截图 | 真实浏览器 | `visual/understandable-ui/right-panel-collapsed-1440x900.png`、`inspector-more-open-1440x900.png` |
 | 契约 | `pytest tests/test_project_delete.py -q` | 3 passed（含搜索/折叠断言） |
 | 全量回归 | `pytest -q` | 721 passed / 32 deselected（51.17s） |
+
+## 31. 流水线：场景资产改为可跳过（2026-11-29）
+
+用户反馈：很多功能不实用、不知道怎么用。原流水线要求「每个场次都绑定场景资产」才算完成，
+没有资产的项目会被 `下一步：分场·资产：绑定场景资产` 卡死 —— 但资产本来就是可选的。
+
+1. 判定拆开：`scenesReady`（有镜头 + 有场次）算第 2 步完成；`sceneReady`（全部场次绑了资产）
+   只用于文案提示，不再阻断。
+2. 第 2 步副文案改为 `N 场 · 场景资产 x/N（可跳过）`，需要时再点进去绑。
+3. CTA：只有「连场次都没有」才回落到「分场：新建场次」，否则直接进入定妆/审首帧。
+
+真实验证（真实浏览器，当前项目 1 场 0 资产）：
+
+| 项 | 结果 |
+|---|---|
+| 第 2 步状态 | `done=true`，副文案「1 场 · 场景资产 0/1（可跳过）」 |
+| 下一步 CTA | 「下一步：定妆：上传/生成首帧」（不再卡在绑定场景资产） |
+| 截图 | `visual/understandable-ui/pipeline-skip-assets-1440x900.png` |
+| 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_project_delete.py -q` → 29 passed |
+| 全量回归 | `pytest -q` | 721 passed / 32 deselected（48.90s） |
