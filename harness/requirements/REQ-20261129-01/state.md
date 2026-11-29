@@ -54,6 +54,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] V 视觉验收准备：包内矩阵 5 张截图 + 冻结参考 + RV-07/08 浏览器复核（见 02-test §23）
 - [x] G4 发布门禁：峰哥 2026-11-29 18:14 确认，需求收口
 - [x] 收口后修复：报错「详情」折叠 + 视频统一 Wan2.2 5B + 真实出片 587 秒（见 02-test §25）
+- [x] 收口后增强：进度条进镜头预览（真实采样步数）+ PyTorch cu130（见 02-test §26）
 
 ## 2. 阻塞
 
@@ -77,6 +78,8 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 收口后修复 | 全量 `pytest -q` | PASS（711 passed / 32 deselected） | 02-test §25 |
 | Wan2.2 真实出片 | `POST /api/video/generate` + 轮询 | PASS（587 秒，832×480 / 24fps / 5.04s） | 02-test §25 |
 | 报错详情折叠 | 真实浏览器注入长错误 | PASS（主行人话 + 详情 258 字折叠） | `visual/fix-toast-detail-*.png` |
+| 出片进度条 | 真实出片轮询 + 浏览器截图 | PASS（sampling 2→20/20；进度条在预览区） | 02-test §26、`visual/gen-progress-in-preview-1440x900.png` |
+| PyTorch cu130 | venv313 安装并实测出片 | 完成（`cuda 13.0`；5 秒 579s，速度无实质提升） | 02-test §26 |
 
 ## 4. 门禁记录
 

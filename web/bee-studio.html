@@ -669,6 +669,30 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   background: linear-gradient(135deg, var(--panel-2), rgba(var(--accent-rgb), .16));
   cursor: pointer;
 }
+/* 出片进度：直接长在镜头预览里（真实步数 / 阶段 + 已用时间） */
+.gen-progress {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; width: 100%; height: 100%; padding: var(--space-3);
+  cursor: default;
+}
+.gen-progress .gp-bar {
+  width: min(260px, 72%); height: 8px; border-radius: 999px;
+  background: var(--panel-3, var(--panel-2));
+  border: 1px solid var(--border); overflow: hidden;
+}
+.gen-progress .gp-bar > i {
+  display: block; height: 100%; width: 0; border-radius: 999px;
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  transition: width .6s ease;
+}
+.gen-progress .gp-text {
+  font-size: var(--font-xs); color: var(--text-muted);
+  font-variant-numeric: tabular-nums; line-height: 1.5;
+}
+.gen-fail {
+  color: var(--text-muted); font-size: var(--font-xs);
+  padding: var(--space-3); text-align: center;
+}
 .shot-preview .sc-emoji { font-size: var(--font-2xl); margin: var(--space-1); line-height: 1; }
 /* B4-fix: preview-ready 已渲染状态 — 深色覆盖层（视频已存在） */
 .shot-preview.preview-ready { background: linear-gradient(135deg, rgba(0,0,0,.55), rgba(0,0,0,.7)); border-style: solid; color: rgba(255,255,255,.7); }
@@ -5219,7 +5243,14 @@ async function generateVideo(shotId, cardEl) {
   if (isLocal) {
     showToast('🖥️ 本地生成画面会用显卡：配音模型会自动让出显存，生成期间请勿生成配音；下次配音需重新加载（约 1 分钟）', 'warn');
   }
-  preview.innerHTML = `<div class="spinner"></div><div style="margin-top:10px;font-size: var(--font-xs)">AI 生成中... 预计 ${isLocal ? '3-8 分钟' : '90-180s'}</div>`;
+  // 进度条直接放在镜头预览区（不再只靠右下角 toast）：
+  // 有 ComfyUI 真实步数就按步数走，拿不到就显示阶段 + 已用时间。
+  const genT0 = Date.now();
+  preview.innerHTML = `
+    <div class="gen-progress">
+      <div class="gp-bar"><i></i></div>
+      <div class="gp-text">准备中… · 预计 ${isLocal ? '3–10 分钟（随片长）' : '90–180 秒'}</div>
+    </div>`;
   showToast(`🎬 调用 ${PROV_LABEL[shot.provider] || shot.provider} 生成画面（${shot.res} · ${shot.duration}s）...`, 'info');
   // 提交期间锁住这个镜头卡：连点两下会建两个任务，白烧一次显卡
   genCard.classList.add('generating');
@@ -5246,7 +5277,7 @@ async function generateVideo(shotId, cardEl) {
   } else if (roleObj && roleObj.ref_image) {
     useRoleId = roleObj.id;
     // 实测：1 秒片和 5 秒片都是约 5 分钟，耗时跟片长无关，别让用户以为缩短能更快
-    if (isLocal) showToast('🎭 本地走 Wan2.2 生成画面：约 5 分钟，且与片长无关（1 秒和 5 秒一样久）；期间请勿生成配音', 'info');
+    if (isLocal) showToast('🎭 本地走 Wan2.2 生成画面：约 3–10 分钟（1 秒片约 4 分钟、5 秒片约 10 分钟）；期间请勿生成配音', 'info');
   } else if (roleObj) {
     showToast(`🎭 角色「${roleObj.name}」还没绑定定妆图，本次按纯文本生成画面（脸不会固定）`, 'warn');
   }
@@ -5299,10 +5330,30 @@ async function generateVideo(shotId, cardEl) {
         break;
       } else if (poll.status === 'failed') {
         showToast('❌ 生成失败: ' + (poll.error || '未知原因'), 'error');
+        preview.innerHTML = '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';
         genCard.classList.remove('generating');
         return false;
       }
-      preview.querySelector('.shot-preview') || (preview.innerHTML = `<div class="spinner"></div><div style="margin-top:6px;font-size: var(--font-xs)">轮询中 #${poll.poll_count||0} · ${poll.status}</div>`);
+      // 真实进度：ComfyUI /ws 的 progress 事件（value/max 为采样步数）
+      const pr = poll.progress || {};
+      const gpBar = preview.querySelector('.gp-bar > i');
+      const gpText = preview.querySelector('.gp-text');
+      if (gpBar && gpText) {
+        const sec = Math.floor((Date.now() - genT0) / 1000);
+        const elapsed = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        const val = Number(pr.value) || 0;
+        const max = Number(pr.max) || 0;
+        let pct = 0, label = '排队中…';
+        if (pr.phase === 'done' || pr.phase === 'finishing') {
+          pct = 100; label = '收尾中…';
+        } else if (max > 0) {
+          pct = Math.min(100, Math.max(3, Math.round(val / max * 100)));
+          label = `采样 ${val}/${max} 步`;
+        } else if (pr.phase === 'loading') { label = '加载 Wan2.2 权重…'; pct = 3; }
+        else if (pr.phase === 'running') { label = '运行中…'; pct = 3; }
+        gpBar.style.width = pct + '%';
+        gpText.textContent = `${label} · 已用 ${elapsed}（预计 ${isLocal ? '3–10 分钟' : '90–180 秒'}）`;
+      }
     } catch { /* 网络抖动就多等一次 */ }
   }
 
@@ -5321,6 +5372,7 @@ async function generateVideo(shotId, cardEl) {
     showToast(lastCost > 0 ? `✅ 视频完成 · 实际结算 ¥${lastCost.toFixed(2)}` : '✅ 视频完成（本地推理，未产生费用）', 'success');
   } else {
     showToast(`⏱️ 生成超时（>${isLocal ? '30 分钟' : '200s'}），可稍后重试`, 'warn');
+    preview.innerHTML = '<div class="gen-fail">生成超时，点镜头卡的 🎬 重试</div>';
     genCard.classList.remove('generating');
     return false;
   }

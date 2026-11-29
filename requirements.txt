@@ -15,3 +15,6 @@ ruff>=0.12
 # 装法：pip install -i https://pypi.org/simple faster-whisper
 #   （清华镜像的 simple 索引解析不到该包，实测会报 from versions: none）
 faster-whisper>=1.2
+# ComfyUI 真实采样进度（/ws 的 progress 事件）。可选：不装时进度条退回「阶段+已用时间」。
+# 清华镜像同样解析不到，装法：pip install -i https://pypi.org/simple websocket-client
+websocket-client>=1.8

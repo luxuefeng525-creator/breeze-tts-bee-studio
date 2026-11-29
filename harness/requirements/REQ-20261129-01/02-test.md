@@ -625,6 +625,36 @@ mp4=39569 bytes · zip 存在
 口径有差距，已把实测写进成本 notes。要更快只能换更轻的模型或升级 PyTorch
 （当前 cu128 对 sm120 有性能告警），不属于本次改动。
 
+## 26. 收口后增强：出片进度条进镜头预览 + PyTorch cu130（2026-11-29）
+
+背景：用户要求把进度条放在镜头预览区（原先是转圈 + 右下角 toast），并升级 PyTorch 到 cu130。
+
+实现：
+
+1. 后端：`ComfyUIProvider` 增加常驻 WS（websocket-client），按 `prompt_id` 记录 `progress` 事件；
+   WS 与 POST 复用同一 `client_id`（ComfyUI 只把 progress 发给提交方，见 `main.py` 的
+   `hijack_progress`）；`/api/video/poll` 对 comfyui 附带 `progress: {phase,value,max,age}`。
+2. 前端：`generateVideo` 在 `.shot-preview` 内渲染 `.gen-progress` 进度条，按真实步数更新；
+   拿不到步数时显示阶段（加载权重 / 运行中 / 收尾中）+ 已用时间；失败/超时在预览区内给重试提示。
+3. 文案：预计时间改为「3–10 分钟（随片长）」。
+
+真实验证：
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| PyTorch | venv313 安装 `torch 2.9.1+cu130` / `torchvision 0.24.1+cu130` | `torch.version.cuda == 13.0`；「CUDA 13 以下性能会很差」告警消失 |
+| 5 秒片 | `POST /api/video/generate` duration=5 | 579 秒（cu128 同参数 587 秒，差 1.4%，无实质提升） |
+| 1 秒片 | `POST /api/video/generate` duration=1 | 285 秒（25 帧，采样约 2.15 秒/步） |
+| 进度事件 | 轮询输出 | `phase=sampling，value 2→20/20，node=8` |
+| 进度条位置 | 真实浏览器截图 | 位于镜头预览区内，见 `visual/gen-progress-in-preview-1440x900.png` |
+| 全量回归 | `pytest -q` | 713 passed / 32 deselected |
+
+结论（如实）：
+
+- cu130 装好、告警消失，但**速度没有实质变化**；瓶颈是 8GB 显存装不下 12.5GB 权重
+  （UNET 4.8G + VAE 1.3G + 文本编码器 6.4G），靠换页。
+- 真正的提速手段只有：换更小模型 / 减少步数（需要 Wan2.2 蒸馏 LoRA，本机没有）/ 更大显存。
+
 ## 24. 收口后修复：Toast 对比度（2026-11-29，L0）
 
 - 问题：错误提示条在深色主题下几乎不可读（用户反馈「弹出的根本看不清楚」）。

@@ -20,13 +20,20 @@ data/videos/ 并返回本项目自己的 /api/videos/<name>，不把外部路径
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
 
 import requests
+
+try:  # 可选依赖：装了才能拿到真实采样步数，没装则前端退回不确定进度条
+    import websocket as _websocket
+except Exception:  # pragma: no cover - 依赖缺失时走降级
+    _websocket = None
 
 from . import BaseProvider, GenRequest, GenResult, ProviderError
 
@@ -143,6 +150,95 @@ def _free_tts_vram(need_mb: int = _MIN_FREE_VRAM_MB) -> str:
     return "已请求语音模型卸载，但显存仍未释放"
 
 
+# ------------------------------------------------------------------
+# 真实采样进度（ComfyUI /ws 的 progress 事件）
+# ------------------------------------------------------------------
+# 轮询接口只拿得到 running / succeeded，没有步数；用户在镜头预览里只能看到转圈。
+# 这里用一条常驻 WS 把 progress 事件按 prompt_id 记下来，轮询时顺带返回。
+_PROGRESS: dict[str, dict] = {}
+_PROGRESS_LOCK = threading.Lock()
+_WS_STATE = {"started": False}
+# ComfyUI 只把 progress 事件发给「提交该 prompt 的 client_id」（见 main.py 的
+# send_sync("progress", ..., server_instance.client_id)），所以 WS 与 POST 必须用同一个。
+_CLIENT_ID = "bee-panel"
+
+
+def _apply_progress_msg(msg: dict) -> None:
+    """把一条 ComfyUI WS 消息写进 _PROGRESS（按 prompt_id）。
+
+    抽出来是为了能单测：WS 主循环只负责收包与重连。
+    """
+    typ = msg.get("type") or ""
+    data = msg.get("data") or {}
+    pid = str(data.get("prompt_id") or "")
+    if not pid:
+        return
+    with _PROGRESS_LOCK:
+        rec = _PROGRESS.setdefault(pid, {"phase": "queued", "value": 0, "max": 0})
+        rec["ts"] = time.time()
+        if typ == "progress":
+            rec["phase"] = "sampling"
+            rec["value"] = int(data.get("value") or 0)
+            rec["max"] = int(data.get("max") or 0)
+            rec["node"] = str(data.get("node") or "")
+        elif typ == "execution_start":
+            rec["phase"] = "loading"
+        elif typ == "executing":
+            if data.get("node") is None:
+                rec["phase"] = "done"
+            elif rec.get("phase") == "queued":
+                # 只把「排队 → 开始」推进到 running；已经 loading 就别被加载节点覆盖，
+                # 否则前端在几分钟的权重加载期里会误显示「运行中」
+                rec["phase"] = "running"
+        elif typ in ("executed", "execution_success"):
+            rec["phase"] = "finishing"
+            if rec.get("max"):
+                rec["value"] = rec["max"]
+        elif typ == "execution_error":
+            rec["phase"] = "failed"
+
+
+def _progress_ws_loop(url: str) -> None:
+    while True:
+        try:
+            ws = _websocket.WebSocket()
+            ws.connect(url, timeout=10)
+            ws.settimeout(60)
+            while True:
+                raw = ws.recv()
+                if isinstance(raw, bytes):
+                    continue          # 预览帧是二进制，不看
+                _apply_progress_msg(json.loads(raw))
+        except Exception:
+            time.sleep(3)
+
+
+def _ensure_progress_ws(base_url: str) -> None:
+    """首次出片时开一条 WS；断了由循环自己重连。"""
+    if _websocket is None:
+        return
+    with _PROGRESS_LOCK:
+        if _WS_STATE["started"]:
+            return
+        _WS_STATE["started"] = True
+    url = base_url.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
+    threading.Thread(target=_progress_ws_loop,
+                     args=(f"{url}/ws?clientId={_CLIENT_ID}",), daemon=True).start()
+
+
+def read_progress(job_id: str) -> dict:
+    """面板轮询用：{phase, value, max, age}；没有记录返回空 dict。"""
+    with _PROGRESS_LOCK:
+        rec = dict(_PROGRESS.get(str(job_id)) or {})
+        ts = rec.pop("ts", None)
+        if ts and time.time() - ts > 7200:      # 两小时前的记录清掉
+            _PROGRESS.pop(str(job_id), None)
+            rec = {}
+    if rec:
+        rec["age"] = round(time.time() - (ts or time.time()), 1)
+    return rec
+
+
 class ComfyUIProvider(BaseProvider):
     name = "comfyui"
     label = "本地 ComfyUI（免费 / Wan2.2 TI2V-5B）"
@@ -188,9 +284,11 @@ class ComfyUIProvider(BaseProvider):
         else:
             # 无参考图：Wan2.2 TI2V-5B 的 T2V 路径（Wan22ImageToVideoLatent 不接 start_image）
             wf = self._build_workflow_22(req, None)
+        # 进度 WS：要在提交后立刻能收到 progress，提前把连接建好（失败不影响出片）
+        _ensure_progress_ws(self.base_url)
         try:
             resp = requests.post(f"{self.base_url}/prompt",
-                                 json={"prompt": wf, "client_id": uuid.uuid4().hex},
+                                 json={"prompt": wf, "client_id": _CLIENT_ID},
                                  timeout=30)
         except requests.RequestException as e:
             raise ProviderError(

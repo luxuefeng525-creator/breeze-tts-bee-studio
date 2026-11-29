@@ -340,6 +340,30 @@ def test_vram_gate_matches_measured_reality(monkeypatch):
     else:
         raise AssertionError("只剩 100MB 应当拦住")
 
+def test_progress_events_are_tracked_per_prompt():
+    """进度条数据来自 ComfyUI /ws 的 progress 事件，必须按 prompt_id 分开记。"""
+    from api.providers import comfyui as C
+
+    C._PROGRESS.clear()
+    try:
+        C._apply_progress_msg({"type": "execution_start", "data": {"prompt_id": "p1"}})
+        assert C.read_progress("p1")["phase"] == "loading"
+
+        C._apply_progress_msg(
+            {"type": "progress", "data": {"prompt_id": "p1", "value": 3, "max": 20}})
+        r = C.read_progress("p1")
+        assert (r["phase"], r["value"], r["max"]) == ("sampling", 3, 20)
+
+        C._apply_progress_msg({"type": "executed", "data": {"prompt_id": "p1"}})
+        r = C.read_progress("p1")
+        assert r["phase"] == "finishing" and r["value"] == 20
+
+        # 没上报过的任务不能串到别人身上
+        assert C.read_progress("other") == {}
+    finally:
+        C._PROGRESS.clear()
+
+
 def test_unified_negative_overrides_builtin_in_local_workflows():
     """统一负面词要真的写进本地工作流，而不是继续用内置常量。"""
     from api.providers.comfyui import _NEGATIVE

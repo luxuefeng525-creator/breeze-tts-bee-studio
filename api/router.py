@@ -1220,6 +1220,13 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
             return True
         # 读的时候顺便 +1 poll_count（纯只读行为，别在 SQL update 里写，避免误触发）
         job["poll_count"] = int(job.get("poll_count") or 0) + 1
+        # 本地 ComfyUI：把真实采样步数一起回传（前端进度条用）；其它 provider 不返回
+        if str(job.get("provider") or "") == "comfyui":
+            try:
+                from api.providers.comfyui import read_progress
+                job["progress"] = read_progress(job_id)
+            except Exception:
+                job["progress"] = {}
         _video_job_write(job)
         _h_json(h, job)
         return True

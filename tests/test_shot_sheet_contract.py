@@ -283,6 +283,17 @@ def test_toast_text_is_readable_on_panel() -> None:
     assert "detail.addEventListener('toggle'" in SRC
 
 
+def test_generation_progress_lives_in_shot_preview() -> None:
+    """出片进度必须长在镜头预览里，不能只靠右下角 toast。"""
+    assert 'class="gen-progress"' in SRC
+    assert "poll.progress" in SRC
+    assert "gp-bar" in SRC and "gp-text" in SRC
+    assert "3–10 分钟" in SRC
+    assert "生成失败，点镜头卡的 🎬 重试" in SRC
+    router = (HTML.resolve().parents[1] / "api" / "router.py").read_text(encoding="utf-8")
+    assert "read_progress" in router
+
+
 def test_production_pipeline_and_upload_entry_exist() -> None:
     """制作流水线：六步 + 下一步 CTA；定妆图上传入口不能再藏起来。"""
     assert 'id="pipeNext"' in SRC

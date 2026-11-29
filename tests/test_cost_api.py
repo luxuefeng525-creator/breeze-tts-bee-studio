@@ -50,21 +50,21 @@ def _get(url):
 def test_text_mode_reports_wan22_estimate(base_url):
     code, d = _get(base_url + "/api/cost/estimate?provider=comfyui&resolution=480p&duration=5")
     assert code == 200
-    # 文本也走 Wan2.2 TI2V-5B：报价按 5 分钟档，不能再报「35 秒」
+    # 文本也走 Wan2.2 TI2V-5B：报价按 10 分钟档，不能再报「35 秒」
     assert d["eta_sec"] >= 300, d
-    assert "Wan2.2" in d["notes"] and "5 分钟" in d["notes"], d["notes"]
+    assert "Wan2.2" in d["notes"] and "约 10 分钟" in d["notes"], d["notes"]
     assert d["supports_image_input"] is True
 
 
-def test_image_mode_reports_five_minutes(base_url):
+def test_image_mode_reports_wan22_estimate(base_url):
     code, d = _get(
         base_url
         + "/api/cost/estimate?provider=comfyui&resolution=480p&duration=5&is_image=1")
     assert code == 200
-    # 带图同样走 5B，实测约 305 秒；报价不能低于 300 秒，否则就是低估
+    # 带图同样走 5B；报价不能低于 300 秒，否则就是低估
     assert d["eta_sec"] >= 300, d
-    assert "与片长" in d["notes"], d["notes"]
-    assert "5 分钟" in d["notes"], d["notes"]
+    assert "随帧数" in d["notes"], d["notes"]
+    assert "约 10 分钟" in d["notes"], d["notes"]
 
 
 @pytest.mark.parametrize("flag", ["1", "true", "TRUE", "yes", "on"])
