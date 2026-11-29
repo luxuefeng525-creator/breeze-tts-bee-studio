@@ -340,6 +340,28 @@ def test_vram_gate_matches_measured_reality(monkeypatch):
     else:
         raise AssertionError("只剩 100MB 应当拦住")
 
+def test_queue_state_reports_position_and_ahead_progress(monkeypatch):
+    """排队中的任务要能告诉前端「第几位 + 前面那单跑到哪」。"""
+    from api.providers import comfyui as C
+
+    C._PROGRESS.clear()
+    try:
+        C._apply_progress_msg(
+            {"type": "progress", "data": {"prompt_id": "run1", "value": 5, "max": 20}})
+        _patch_get(monkeypatch, {"/queue": {
+            "queue_running": [[0, "run1", {}, {}, []]],
+            "queue_pending": [[1, "mine", {}, {}, []], [2, "other", {}, {}, []]],
+        }})
+        st = C.queue_state("mine")
+        assert st["state"] == "queued" and st["position"] == 1
+        assert st["ahead"]["value"] == 5 and st["ahead"]["max"] == 20
+        assert C.queue_state("other")["position"] == 2
+        assert C.queue_state("run1") == {"state": "running", "position": 0}
+        assert C.queue_state("missing") == {}
+    finally:
+        C._PROGRESS.clear()
+
+
 def test_progress_events_are_tracked_per_prompt():
     """进度条数据来自 ComfyUI /ws 的 progress 事件，必须按 prompt_id 分开记。"""
     from api.providers import comfyui as C

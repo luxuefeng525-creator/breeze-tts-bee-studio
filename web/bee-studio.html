@@ -693,6 +693,39 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   color: var(--text-muted); font-size: var(--font-xs);
   padding: var(--space-3); text-align: center;
 }
+/* 全局任务状态条：本地单卡串行，必须一眼看到「现在在跑哪一镜」 */
+.gen-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px var(--space-5);
+  background: rgba(var(--accent-rgb), .08);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-xs); color: var(--text); font-weight: 500;
+}
+.gen-bar[hidden] { display: none !important; }
+.gen-bar .gb-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--primary);
+  animation: status-breathe 1.2s ease-in-out infinite; flex: none;
+}
+.gen-bar .gb-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+.gen-bar .gb-track {
+  flex: 1; min-width: 80px; height: 5px; border-radius: 999px;
+  background: var(--panel-2); overflow: hidden;
+}
+.gen-bar .gb-track > i {
+  display: block; height: 100%; width: 0; border-radius: 999px;
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  transition: width .6s ease;
+}
+/* 三步上手 */
+.howto-steps { display: flex; flex-direction: column; gap: 10px; }
+.howto-steps > div {
+  padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--panel-2);
+}
+.howto-steps b { display: block; font-size: var(--font-sm); margin-bottom: 3px; }
+.howto-steps span { font-size: var(--font-xs); color: var(--text-muted); line-height: 1.6; }
+.howto-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.howto-foot label { font-size: var(--font-xs); color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
 .shot-preview .sc-emoji { font-size: var(--font-2xl); margin: var(--space-1); line-height: 1; }
 /* B4-fix: preview-ready 已渲染状态 — 深色覆盖层（视频已存在） */
 .shot-preview.preview-ready { background: linear-gradient(135deg, rgba(0,0,0,.55), rgba(0,0,0,.7)); border-style: solid; color: rgba(255,255,255,.7); }
@@ -1744,8 +1777,16 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
       <button class="tb-btn ghost" id="platformBtn">🎛 平台预设</button>
       <span class="badge" id="platformChip" hidden></span>
       <div class="toolbar-spacer"></div>
+      <button class="tb-btn ghost" id="howToBtn" title="三步上手">❓ 怎么用</button>
       <button class="tb-btn ghost" id="exportCaptionsBtn" title="导出 SRT 字幕">⬇️ 字幕</button>
       <button class="tb-btn ghost" id="exportAllBtn">⬇️ 导出成片</button>
+    </div>
+
+    <!-- 全局任务状态：一眼看到「现在在跑哪一镜、排队第几、跑到哪」 -->
+    <div class="gen-bar" id="genBar" hidden>
+      <span class="gb-dot"></span>
+      <span class="gb-text" id="genBarText">生成中…</span>
+      <div class="gb-track"><i id="genBarFill"></i></div>
     </div>
 
     <div class="pipeline-wrap">
@@ -2537,6 +2578,95 @@ function showToast(msg, type='info') {
   }
   lifeTimer = setTimeout(close, life);
 }
+
+// 全局任务状态条：卡片的进度再汇总到顶部一条，用户不用在镜头之间找
+const GenBar = (() => {
+  const tasks = new Map();
+  let timer = null;
+
+  function render() {
+    const bar = $('#genBar');
+    if (!bar) return;
+    const live = [...tasks.values()].filter(t => !t.done);
+    if (!live.length) {
+      bar.hidden = true;
+      if (timer) { clearInterval(timer); timer = null; }
+      return;
+    }
+    bar.hidden = false;
+    // 多条任务时优先展示真正在跑的那条，排队的那条只在没有 running 时显示
+    const t = live.find(x => x.state === 'running') || live[0];
+    const txt = $('#genBarText');
+    if (txt) txt.textContent = (live.length > 1 ? `${live.length} 个任务 · ` : '') + (t.label || '生成中…');
+    const fill = $('#genBarFill');
+    if (fill) fill.style.width = Math.max(3, Math.min(100, t.pct || 3)) + '%';
+  }
+
+  async function tick() {
+    // 只轮询「不是本页卡片在管」的任务；卡片自己的循环会 update 进来
+    const live = [...tasks.values()].filter(t => !t.done && !t.local);
+    for (const t of live.slice(0, 2)) {
+      try {
+        const d = await apiBT('/api/video/poll/' + t.jobId);
+        if (d.status === 'succeeded' || d.status === 'failed') { finish(t.jobId); continue; }
+        const q = d.queue || {}, pr = d.progress || {};
+        let pct = 3, label = '排队中…';
+        if (q.state === 'queued' && Number(q.position) > 0) {
+          const rp = q.ahead || {};
+          const rmax = Number(rp.max) || 0;
+          label = `排队第 ${q.position} 位` +
+            (rmax > 0
+              ? (Number(rp.value) >= rmax
+                  ? ' · 前面的任务收尾中（正在编码）'
+                  : ` · 前面的任务采样 ${rp.value}/${rmax}`)
+              : ' · 前面的任务执行中');
+        } else if (pr.phase === 'done' || pr.phase === 'finishing') { pct = 100; label = '收尾中…'; }
+        else if (Number(pr.max) > 0) {
+          const done = Number(pr.value) >= Number(pr.max);
+          pct = done ? 100 : Math.round(pr.value / pr.max * 100);
+          label = done ? '采样完成 · 正在编码（约 1–3 分钟）' : `采样 ${pr.value}/${pr.max} 步`;
+        }
+        else if (pr.phase === 'loading') label = '加载 Wan2.2 权重…';
+        else if (pr.phase === 'running') label = '运行中…';
+        update(t.jobId, { label, pct, state: q.state === 'running' ? 'running' : 'queued' });
+      } catch { /* 下次再试 */ }
+    }
+  }
+
+  function start(jobId, meta = {}) {
+    if (!jobId) return;
+    tasks.set(jobId, {
+      jobId, label: meta.label || '生成中…', pct: 3,
+      local: !!meta.local, done: false,
+    });
+    render();
+    if (!timer) timer = setInterval(tick, 5000);
+  }
+
+  function update(jobId, patch) {
+    const t = tasks.get(jobId);
+    if (t) { Object.assign(t, patch); render(); }
+  }
+
+  function finish(jobId) {
+    const t = tasks.get(jobId);
+    if (t) t.done = true;
+    render();
+  }
+
+  // 刷新/换页后把后台还在跑的任务接回来（没有卡片循环时由 tick 自己轮询）
+  async function restore() {
+    try {
+      const jobs = await apiBT('/api/bee/video/jobs');
+      (jobs || [])
+        .filter(j => j.status === 'running' || j.status === 'queued')
+        .slice(0, 2)
+        .forEach(j => start(j.job_id, { label: '后台任务生成中…' }));
+    } catch { /* 没服务就安静 */ }
+  }
+
+  return { start, update, finish, restore };
+})();
 
 function fmtTime(s) {
   const m = Math.floor(s/60);
@@ -5311,6 +5441,7 @@ async function generateVideo(shotId, cardEl) {
     }
     const j = await resp.json();
     jobId = j.job_id;
+    GenBar.start(jobId, { label: `第 ${shot.num} 镜 · 已提交，等待开始…`, local: true });
   } catch (err) {
     showToast('❌ 发起失败: ' + err.message, 'error');
     genCard.classList.remove('generating');
@@ -5331,6 +5462,7 @@ async function generateVideo(shotId, cardEl) {
       } else if (poll.status === 'failed') {
         showToast('❌ 生成失败: ' + (poll.error || '未知原因'), 'error');
         preview.innerHTML = '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';
+        GenBar.finish(jobId);
         genCard.classList.remove('generating');
         return false;
       }
@@ -5344,20 +5476,33 @@ async function generateVideo(shotId, cardEl) {
         const val = Number(pr.value) || 0;
         const max = Number(pr.max) || 0;
         let pct = 0, label = '排队中…';
-        if (pr.phase === 'done' || pr.phase === 'finishing') {
+        const q = poll.queue || {};
+        if (q.state === 'queued' && Number(q.position) > 0) {
+          // 单卡串行：排在别人后面时，把「第几位 + 前面那单跑到哪」说清楚
+          const rp = q.ahead || {};
+          const rmax = Number(rp.max) || 0;
+          pct = 3;
+          label = `排队第 ${q.position} 位 · 前面的任务` +
+            (rmax > 0
+              ? (Number(rp.value) >= rmax ? '收尾中（正在编码）' : `采样 ${Number(rp.value) || 0}/${rmax} 步`)
+              : (rp.phase === 'loading' ? '正在加载权重' : '执行中'));
+        } else if (pr.phase === 'done' || pr.phase === 'finishing') {
           pct = 100; label = '收尾中…';
         } else if (max > 0) {
-          pct = Math.min(100, Math.max(3, Math.round(val / max * 100)));
-          label = `采样 ${val}/${max} 步`;
+          const done = val >= max;
+          pct = done ? 100 : Math.min(100, Math.max(3, Math.round(val / max * 100)));
+          label = done ? '采样完成 · 正在编码（约 1–3 分钟）' : `采样 ${val}/${max} 步`;
         } else if (pr.phase === 'loading') { label = '加载 Wan2.2 权重…'; pct = 3; }
         else if (pr.phase === 'running') { label = '运行中…'; pct = 3; }
         gpBar.style.width = pct + '%';
         gpText.textContent = `${label} · 已用 ${elapsed}（预计 ${isLocal ? '3–10 分钟' : '90–180 秒'}）`;
+        GenBar.update(jobId, { label: `第 ${shot.num} 镜 · ${label} · 已用 ${elapsed}`, pct });
       }
     } catch { /* 网络抖动就多等一次 */ }
   }
 
   if (lastVideoUrl) {
+    GenBar.finish(jobId);
     shot.videoReady = true;
     shot.videoMock = false;
     shot.videoUrl = lastVideoUrl;
@@ -5373,6 +5518,7 @@ async function generateVideo(shotId, cardEl) {
   } else {
     showToast(`⏱️ 生成超时（>${isLocal ? '30 分钟' : '200s'}），可稍后重试`, 'warn');
     preview.innerHTML = '<div class="gen-fail">生成超时，点镜头卡的 🎬 重试</div>';
+    GenBar.finish(jobId);
     genCard.classList.remove('generating');
     return false;
   }
@@ -7954,6 +8100,23 @@ loadAllModels()
     }
   })
   .catch(err => console.warn('初始化部分加载失败（不影响项目列表）:', err));
+
+// 首次进入自动弹一次「三步上手」；工具栏「❓ 怎么用」可随时打开。
+// 模态框写在 script 标签之后，必须等 DOMContentLoaded 再取。
+document.addEventListener('DOMContentLoaded', () => {
+  const modal = $('#howToModal');
+  const close = () => {
+    modal?.classList.remove('open');
+    if ($('#howToNoMore')?.checked !== false) localStorage.setItem('bee-howto-seen', '1');
+  };
+  $('#howToBtn')?.addEventListener('click', () => modal?.classList.add('open'));
+  $('#howToOk')?.addEventListener('click', close);
+  $('#howToClose')?.addEventListener('click', close);
+  modal?.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  if (!localStorage.getItem('bee-howto-seen')) setTimeout(() => modal?.classList.add('open'), 900);
+  // 刷新后把还在跑的后台任务接回顶部状态条
+  setTimeout(() => GenBar.restore(), 1600);
+});
 </script>
 
 <!-- 平台参数预设（REQ-20261129-01 切片 E） -->
@@ -8007,6 +8170,38 @@ loadAllModels()
     <div class="modal-foot ff-actions">
       <button class="tb-btn ghost" id="platformCancel">取消</button>
       <button class="tb-btn primary" id="platformApply">应用到全部镜头</button>
+    </div>
+  </div>
+</div>
+
+<!-- 三步上手（首次进入自动弹一次，工具栏「❓ 怎么用」可随时打开） -->
+<div class="modal-overlay" id="howToModal">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-head">
+      <h2>🐝 三步做出第一条片子</h2>
+      <button class="modal-close" id="howToClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="howto-steps">
+        <div>
+          <b>1　选项目 + 给主角上传定妆图</b>
+          <span>左侧点一个项目；右侧「素材 → 角色」给主角上传正面定妆图。不传也能出片，但脸不会固定。</span>
+        </div>
+        <div>
+          <b>2　审首帧</b>
+          <span>点镜头卡的「生成首帧静帧」，对比参考图后点「通过」。没通过时不会允许生成画面，这是为了先锁脸再动起来。</span>
+        </div>
+        <div>
+          <b>3　生成画面 → 导出成片</b>
+          <span>点「② 生成画面」。本地单卡一次只跑一个镜头，顶部状态条会写「排队第几 / 采样几/20」；
+          全部镜头完成后点「⬇️ 导出成片」。</span>
+        </div>
+      </div>
+      <div class="ck-empty" style="margin-top:10px">卡住时先看顶部状态条：排队 = 前面还有镜头在跑；采样 12/20 = 正在出画面；收尾中 = 正在编码。</div>
+    </div>
+    <div class="modal-foot howto-foot">
+      <label><input type="checkbox" id="howToNoMore" checked /> 下次不再自动弹出</label>
+      <button class="tb-btn primary" id="howToOk">知道了</button>
     </div>
   </div>
 </div>

@@ -289,9 +289,34 @@ def test_generation_progress_lives_in_shot_preview() -> None:
     assert "poll.progress" in SRC
     assert "gp-bar" in SRC and "gp-text" in SRC
     assert "3–10 分钟" in SRC
+    # 排队时要说清「第几位 + 前面那单跑到哪」，不能只写「排队中」
+    assert "排队第 ${q.position} 位" in SRC
+
+
+def test_global_gen_bar_and_onboarding_exist() -> None:
+    """全局任务条 + 三步上手：用户要知道现在在跑哪一镜、下一步点哪。"""
+    assert 'id="genBar"' in SRC and 'id="genBarText"' in SRC and 'id="genBarFill"' in SRC
+    assert "const GenBar = (() => {" in SRC
+    assert "GenBar.start(jobId" in SRC and "GenBar.update(jobId" in SRC
+    assert "GenBar.restore()" in SRC
+    assert 'id="howToBtn"' in SRC and 'id="howToModal"' in SRC
+    assert "bee-howto-seen" in SRC
+    assert "三步做出第一条片子" in SRC
     assert "生成失败，点镜头卡的 🎬 重试" in SRC
     router = (HTML.resolve().parents[1] / "api" / "router.py").read_text(encoding="utf-8")
     assert "read_progress" in router
+
+
+def test_inline_script_has_no_premature_closing_tag() -> None:
+    """内联 JS 里不能出现字面量结束标签，否则解析器提前截断脚本。
+
+    2026-11-29 实测：一句注释里写了 script 结束标签，导致其后的「三步上手」绑定
+    与全局状态条 restore 整段没执行 —— 按钮点了没反应、顶部状态条永远不出现，
+    而页面本身不报任何错，排查成本极高。
+    """
+    close_tag = "</" + "script"
+    inline = SRC.split("<script>", 1)[1].rsplit(close_tag, 1)[0]
+    assert close_tag.lower() not in inline.lower()
 
 
 def test_production_pipeline_and_upload_entry_exist() -> None:

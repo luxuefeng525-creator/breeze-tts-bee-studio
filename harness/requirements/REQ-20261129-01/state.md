@@ -55,6 +55,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] G4 发布门禁：峰哥 2026-11-29 18:14 确认，需求收口
 - [x] 收口后修复：报错「详情」折叠 + 视频统一 Wan2.2 5B + 真实出片 587 秒（见 02-test §25）
 - [x] 收口后增强：进度条进镜头预览（真实采样步数）+ PyTorch cu130（见 02-test §26）
+- [x] 收口后改造「看得懂」：全局任务条 + 三步上手；修复 `</script>` 字面量截断导致绑定从未执行（见 02-test §27）
 
 ## 2. 阻塞
 
@@ -80,6 +81,10 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 报错详情折叠 | 真实浏览器注入长错误 | PASS（主行人话 + 详情 258 字折叠） | `visual/fix-toast-detail-*.png` |
 | 出片进度条 | 真实出片轮询 + 浏览器截图 | PASS（sampling 2→20/20；进度条在预览区） | 02-test §26、`visual/gen-progress-in-preview-1440x900.png` |
 | PyTorch cu130 | venv313 安装并实测出片 | 完成（`cuda 13.0`；5 秒 579s，速度无实质提升） | 02-test §26 |
+| 全局任务条 | 真实浏览器，2 个 running 任务 | PASS（`#genBar` 可见，文案「2 个任务 · 采样完成 · 正在编码」，填充 100%） | 02-test §27、`visual/understandable-ui/genbar-1440x900.png` |
+| 三步上手 | 清 seen 后 reload / 点按钮 / 点知道了 | PASS（自动弹、按钮开、关闭写 `bee-howto-seen`） | 02-test §27、`visual/understandable-ui/howto-and-genbar-1440x900.png` |
+| 内联脚本截断回归 | `pytest tests/test_shot_sheet_contract.py -q` | PASS（26 passed，含 `test_inline_script_has_no_premature_closing_tag`） | 02-test §27 |
+| 全量回归（本轮） | `pytest -q` | PASS（716 passed / 32 deselected / 435.52s） | 02-test §27 |
 
 ## 4. 门禁记录
 

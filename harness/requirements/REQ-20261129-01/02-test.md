@@ -669,6 +669,49 @@ mp4=39569 bytes · zip 存在
   `bg=rgba(231,76,60,.14)`；light 下 `color=rgb(23,23,27)` 同样可读）；
   契约 `test_toast_text_is_readable_on_panel`。
 
+## 27. 「界面看不懂」改造：全局任务条 + 三步上手（2026-11-29）
+
+用户原话：「看还在跑什么界面都看不到进度条，界面功能不清晰用户不知道怎么使用这是最困难的。
+UI 和界面用户看不懂。」选定方向：「先做『看得懂』改造」。
+
+实现：
+
+1. 顶部全局任务条 `#genBar`（工具栏下方）：显示「N 个任务 · 排队第 1 位 / 采样 x/20 / 采样完成 ·
+   正在编码」，多条任务时优先展示真正在跑的那条；右侧 5px 进度槽。
+2. 镜头卡内进度（§26）保持不动，两处文案口径统一：排队时写「前面的任务采样 x/y」，
+   前面那单跑完 20/20 后写「前面的任务收尾中（正在编码）」，自己跑完步数写
+   「采样完成 · 正在编码（约 1–3 分钟）」（避免 20/20 长时间不动被当成卡死）。
+3. 三步上手弹窗 `#howToModal`：首次进入 900ms 后自动弹（`localStorage.bee-howto-seen`），
+   工具栏「❓ 怎么用」可随时打开；关闭时勾选「下次不再自动弹出」才写 seen。
+
+**关键缺陷（本轮实测发现并修复）**：上一轮加的绑定与 `GenBar.restore()` 从未执行 ——
+第 8096 行注释里写了字面量 `</script>`，HTML 解析器把它当成脚本结束标签，脚本在此处被截断，
+后面的 DOMContentLoaded 回调整段变成页面文本；页面本身不报任何错，所以「按钮点了没反应」
+「状态条永远不出现」。改用「script 标签」措辞后恢复。已在
+`tests/test_shot_sheet_contract.py::test_inline_script_has_no_premature_closing_tag` 加回归，
+防止再有人在内联 JS 里写结束标签。
+
+真实验证（真实浏览器，`agent-browser`，面板 7861）：
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 首访自动弹出 | 清 `bee-howto-seen` 后 reload | `#howToModal.open === true` |
+| 按钮打开 | 点「❓ 怎么用」 | `open === true` |
+| 关闭写标记 | 点「知道了」 | `open === false`、`bee-howto-seen === '1'` |
+| 全局状态条 | 两个 running 任务（591180ef / c5f8cac2） | `#genBar` 可见，文案「2 个任务 · 采样完成 · 正在编码（约 1–3 分钟）」，填充 100% |
+| 排队文案 | 591180ef 的 poll | `queue={'state':'queued','position':1,'ahead':{'value':20,'max':20}}` |
+| 1440 宽 | 截图 | `visual/understandable-ui/genbar-1440x900.png`、`howto-and-genbar-1440x900.png` |
+| 375 宽 | 截图 + `scrollWidth` | 弹窗 335px 完整可读、无横向溢出；`visual/understandable-ui/howto-375x812.png` |
+| 768 宽 | `scrollWidth === 768` | 无横向溢出 |
+| 契约 | `pytest tests/test_shot_sheet_contract.py -q` | 26 passed（含新回归） |
+| 受影响回归 | `pytest tests/test_shot_sheet_contract.py tests/test_comfyui_provider.py tests/test_cost_api.py -q` | 58 passed |
+| 全量回归 | `pytest -q` | 716 passed / 32 deselected（435.52s） |
+
+备注（如实）：c5f8cac2 这次工作流是 1280×704×121 帧（不是 832×480），采样 20/20 后
+VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；界面现在会明确写「正在编码」，
+不再让用户对着 20/20 猜。
+
+
 
 
 

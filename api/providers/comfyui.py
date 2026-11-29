@@ -239,6 +239,46 @@ def read_progress(job_id: str) -> dict:
     return rec
 
 
+def _base_url() -> str:
+    return (os.environ.get("BREEZE_COMFYUI_URL") or _DEFAULT_URL).rstrip("/")
+
+
+def ensure_progress_ws() -> None:
+    """面板重启后，只要还有任务在跑，也要把进度 WS 接回来。"""
+    _ensure_progress_ws(_base_url())
+
+
+def queue_state(job_id: str) -> dict:
+    """查这个 prompt 在 ComfyUI 队列里的位置。
+
+    排队中的任务没有 progress 事件，前端只会显示「排队中」；补上「第几位」
+    和前面任务的采样进度，用户才知道到底卡在哪、还要等多久。
+    """
+    jid = str(job_id or "")
+    if not jid:
+        return {}
+    try:
+        q = requests.get(f"{_base_url()}/queue", timeout=5).json() or {}
+    except (requests.RequestException, ValueError):
+        return {}
+    running = q.get("queue_running") or []
+    for item in running:
+        if isinstance(item, (list, tuple)) and len(item) > 1 and str(item[1]) == jid:
+            return {"state": "running", "position": 0}
+    for idx, item in enumerate(q.get("queue_pending") or []):
+        if isinstance(item, (list, tuple)) and len(item) > 1 and str(item[1]) == jid:
+            ahead: dict = {}
+            if running and len(running[0]) > 1:
+                rid = str(running[0][1])
+                with _PROGRESS_LOCK:
+                    rec = dict(_PROGRESS.get(rid) or {})
+                if rec:
+                    ahead = {"value": rec.get("value", 0), "max": rec.get("max", 0),
+                             "phase": rec.get("phase", "")}
+            return {"state": "queued", "position": idx + 1, "ahead": ahead}
+    return {}
+
+
 class ComfyUIProvider(BaseProvider):
     name = "comfyui"
     label = "本地 ComfyUI（免费 / Wan2.2 TI2V-5B）"
