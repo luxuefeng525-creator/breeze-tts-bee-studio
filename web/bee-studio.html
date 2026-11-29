@@ -766,6 +766,22 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   display:flex; flex-direction:column; gap: var(--space-2);
 }
 .shot-actions-row { display:flex; gap: var(--space-1); flex-wrap:wrap; }
+/* 出片按钮 + 齿轮：主按钮直接生成，齿轮才展开模型/分辨率 */
+.video-ctl { display: inline-flex; align-items: center; gap: 4px; }
+.video-ctl .vc-gear {
+  padding: 0 6px; line-height: 1.5; cursor: pointer;
+  color: var(--text-muted); background: var(--panel-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.video-ctl .vc-gear:hover { color: var(--text); border-color: var(--primary); }
+/* 导出落地页字段 */
+.ed-field { margin-bottom: 10px; }
+.ed-field label { display: block; font-size: var(--font-xs); color: var(--text-muted); margin-bottom: 4px; }
+.ed-path {
+  display: block; padding: 6px 8px; user-select: all;
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font-size: var(--font-xs); word-break: break-all;
+}
 
 .btn-xs {
   padding: var(--space-1) var(--space-2);
@@ -3896,7 +3912,7 @@ function syncAssetsPane() {
   if (hint) {
     hint.textContent = assetN || counts[0][1] > 1
       ? counts.filter(([, n]) => n).map(([l, n]) => `${l} ${n}`).join(' · ')
-      : '场次 / 场景 / 群演 / 道具';
+      : '没有可以不建';
   }
   // 用户手动操作过就尊重用户选择；否则有真实内容时自动展开
   if (!btn.dataset.touched && shouldOpen) {
@@ -4685,16 +4701,16 @@ function renderStoryboard() {
       <div class="shot-actions">
         <div class="shot-actions-row">
           <button class="btn-xs accent" data-action="voice">${shot.audioUrl ? '① 重新配音' : '① 生成配音'}</button>
-          <div class="dropdown-wrap">
-            <button class="btn-xs" data-action="video">${shot.videoUrl ? '② 重新生成画面 ▾' : '② 生成画面 ▾'}</button>
+          <div class="dropdown-wrap video-ctl">
+            <!-- 一行说清「做什么 · 什么画幅 · 花不花钱」；模型/分辨率收进齿轮 -->
+            <button class="btn-xs accent" data-action="video">${shot.videoUrl ? '② 重新生成' : '② 生成画面'} · ${shot.res}${shot.provider === 'comfyui' ? ' · 免费' : ''}</button>
+            <button class="btn-xs vc-gear" data-action="video-settings" title="换模型 / 分辨率">⚙</button>
             <div class="dropdown-menu" data-menu="video">
               <div class="dm-title">模型选择</div>
               ${Object.keys(PRICING).map(k => `<div class="dm-item ${shot.provider===k?'active':''}" data-model="${k}">${PRICING[k].name}<span>${priceOf(k) ? priceOf(k).toFixed(2)+'/s' : '¥0'}</span></div>`).join('')}
               <div class="dm-sep"></div>
               <div class="dm-title">分辨率</div>
               ${(RES_BY_PROVIDER[shot.provider] || ['720p','1080p']).map(r => `<div class="dm-item ${shot.res===r?'active':''}" data-res="${r}">${r}</div>`).join('')}
-              <div class="dm-sep"></div>
-              <div class="dm-item" data-gen="gen" style="color:var(--accent);font-weight:700">⚡ 立即生成 ${shot.res}</div>
             </div>
           </div>
           ${costTag}
@@ -4763,12 +4779,21 @@ function renderStoryboard() {
       synthShot(shot.id);
     });
 
-    // Video dropdown toggle
+    // 主按钮直接出片；齿轮才展开模型/分辨率
     card.querySelector('[data-action="video"]').addEventListener('click', (e) => {
       e.stopPropagation();
-      closeAllDropdowns();
+      if (card.classList.contains('generating')) {
+        showToast('⏳ 这个镜头正在生成画面，等它完成再提交', 'warn');
+        return;
+      }
+      generateVideo(shot.id, card);
+    });
+    card.querySelector('[data-action="video-settings"]').addEventListener('click', (e) => {
+      e.stopPropagation();
       const menu = card.querySelector('.dropdown-menu');
-      menu.classList.add('open');
+      const willOpen = !menu.classList.contains('open');
+      closeAllDropdowns();
+      if (willOpen) menu.classList.add('open');
     });
 
     // Dropdown items
@@ -4788,14 +4813,6 @@ function renderStoryboard() {
             shot.cost = calcCost(shot.provider, shot.res, shot.duration);
           }, '切换分辨率');
           _markPlatformResManual(getActiveProject());
-        } else if (item.dataset.gen) {
-          closeAllDropdowns();
-          if (card.classList.contains('generating')) {
-            showToast('⏳ 这个镜头正在生成画面，等它完成再提交', 'warn');
-            return;
-          }
-          generateVideo(shot.id, card);
-          return;
         }
         closeAllDropdowns();
         renderStoryboard();
@@ -5706,6 +5723,62 @@ async function generateVideo(shotId, cardEl) {
 }
 
 // -------------------------- Export (Real ffmpeg, Async) ---------------------------
+// 导出落地页：把「成片在哪」直接摆出来，不用去翻 toast
+function showExportDone(d) {
+  const modal = $('#exportDoneModal');
+  if (!modal) return;
+  const out = String(d.output_path || '');
+  const zip = String(d.zip_path || '');
+  $('#edPath').textContent = out || '（后端没有返回路径）';
+  const zipRow = $('#edZipRow');
+  if (zipRow) zipRow.hidden = !zip;
+  const copyZip = $('#edCopyZip');
+  if (copyZip) copyZip.hidden = !zip;
+  if (zip) $('#edZip').textContent = zip;
+  const srcMap = { mix: '含声效混音', voice: '仅配音', none: '无音轨' };
+  const meta = [
+    `时长 ${d.duration_total ?? '—'}s`,
+    srcMap[d.audio_source] || d.audio_source || '音轨未知',
+    (d.audio_level_db === null || d.audio_level_db === undefined)
+      ? '' : `音量 ${Math.round(d.audio_level_db)}dB`,
+    d.silent_shots ? `⚠️ ${d.silent_shots} 个镜头无音` : '',
+  ].filter(Boolean).join(' · ');
+  $('#edMeta').textContent = meta;
+  window.__lastExport = { out, zip };
+  modal.classList.add('open');
+}
+
+async function copyToClipboard(text, label = '') {
+  if (!text) { showToast('没有可复制的内容', 'warn'); return; }
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(`📋 已复制${label}`, 'success');
+    return;
+  } catch { /* 没有权限 / 非安全上下文，走下面的回退 */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (!ok) throw new Error('execCommand copy failed');
+    showToast(`📋 已复制${label}`, 'success');
+  } catch {
+    // 最后兜底：把路径选中，用户直接 Ctrl+C
+    const el = $('#edPath');
+    if (el) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    showToast('复制被浏览器拦截，路径已选中，按 Ctrl+C 复制', 'warn');
+  }
+}
+
 async function exportProject() {
   const project = getActiveProject();
   if (!project) { showToast('⚠️ 先选一个项目', 'warn'); return; }
@@ -5769,16 +5842,8 @@ async function exportProject() {
     try {
       const poll = await apiBT('/api/export/poll/' + ejid);
       if (poll.status === 'succeeded') {
-        // 声音是这次改动的主角：把音轨来源和静音镜头数直接说出来，别让用户自己点开猜
-        const srcMap = { mix: '含声效混音', voice: '仅配音', none: '无音轨' };
-        const src = srcMap[poll.audio_source] || poll.audio_source || '音轨未知';
-        const lv = (poll.audio_level_db === null || poll.audio_level_db === undefined)
-          ? '' : ` · 音量 ${Math.round(poll.audio_level_db)}dB`;
-        const miss = poll.silent_shots ? ` · ⚠️ ${poll.silent_shots} 个镜头无音` : '';
-        // 保留产物路径：用户复制去交付/上传要用，别只报喜不给地址
-        const out = poll.output_path || '';
-        showToast(`✅ 导出完成！时长 ${poll.duration_total}s · ${src}${lv}${miss} · ${out}`, 'success');
-        if (poll.zip_path) showToast(`📦 ZIP 包: ${poll.zip_path}`, 'info');
+        showToast(`✅ 导出完成 · 时长 ${poll.duration_total}s`, 'success');
+        showExportDone(poll);
         return;
       } else if (poll.status === 'failed') {
         showToast('❌ ffmpeg: ' + (poll.error || '未知错误'), 'error');
@@ -8292,6 +8357,14 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#howToOk')?.addEventListener('click', close);
   $('#howToClose')?.addEventListener('click', close);
   modal?.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  // 导出落地页：关闭 / 复制路径
+  const edModal = $('#exportDoneModal');
+  const closeExportDone = () => edModal?.classList.remove('open');
+  $('#exportDoneOk')?.addEventListener('click', closeExportDone);
+  $('#exportDoneClose')?.addEventListener('click', closeExportDone);
+  edModal?.addEventListener('click', (e) => { if (e.target === edModal) closeExportDone(); });
+  $('#edCopyPath')?.addEventListener('click', () => copyToClipboard(window.__lastExport?.out, '成片路径'));
+  $('#edCopyZip')?.addEventListener('click', () => copyToClipboard(window.__lastExport?.zip, ' ZIP 路径'));
   if (!localStorage.getItem('bee-howto-seen')) setTimeout(() => modal?.classList.add('open'), 900);
   // 刷新后把还在跑的后台任务接回它自己的镜头卡（进度条在图片里）
   // 项目搜索：33 个项目靠滚太慢；Esc 清空
@@ -8394,6 +8467,33 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="modal-foot ff-actions">
       <button class="tb-btn ghost" id="platformCancel">取消</button>
       <button class="tb-btn primary" id="platformApply">应用到全部镜头</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导出落地页：成片在哪、多大、有没有声音，一次说清 -->
+<div class="modal-overlay" id="exportDoneModal">
+  <div class="modal" style="max-width:600px">
+    <div class="modal-head">
+      <h2>✅ 成片已导出</h2>
+      <button class="modal-close" id="exportDoneClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="ed-field">
+        <label>成片文件（本机绝对路径）</label>
+        <code class="ed-path" id="edPath">—</code>
+      </div>
+      <div class="ed-field" id="edZipRow" hidden>
+        <label>ZIP 包（镜头片段 + 成片）</label>
+        <code class="ed-path" id="edZip">—</code>
+      </div>
+      <div class="ck-empty" id="edMeta">—</div>
+      <div class="ck-empty" style="margin-top:8px">路径可以直接复制到剪映 / 上传平台；文件留在本机，不会被自动删除。</div>
+    </div>
+    <div class="modal-foot" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button class="tb-btn ghost" id="edCopyPath">📋 复制成片路径</button>
+      <button class="tb-btn ghost" id="edCopyZip">📋 复制 ZIP 路径</button>
+      <button class="tb-btn primary" id="exportDoneOk">知道了</button>
     </div>
   </div>
 </div>

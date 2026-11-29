@@ -62,6 +62,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 下一批界面收敛：项目搜索（>8 个项目出现）+ 右栏次要字段收进「更多设置」（见 02-test §30）
 - [x] 流水线：场景资产改为可跳过，不再卡在第 2 步（见 02-test §31）
 - [x] 顶栏分组：导出成片改主按钮，低频操作收进「更多 ▾」（见 02-test §32）
+- [x] 镜头卡出片一行化 + 资产提示「没有可以不建」+ 导出落地页（见 02-test §33）
 
 ## 2. 阻塞
 
@@ -108,6 +109,9 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 全量回归（§31 后） | `pytest -q` | PASS（721 passed / 32 deselected / 48.90s） | 02-test §31 |
 | 顶栏分组 | 真实浏览器点击/空白/Esc 场景 | PASS（导出成片 primary；菜单开合、点条目执行、点空白收起；三视口无溢出） | `visual/understandable-ui/toolbar-grouped-1440x900.png` |
 | 全量回归（§32 后） | `pytest -q` | PASS（722 passed / 32 deselected / 48.78s） | 02-test §32 |
+| 镜头卡出片入口 | 真实浏览器 DOM | PASS（`② 生成画面 · 720p · 免费` + 齿轮；三层菜单已去掉） | `visual/understandable-ui/shot-card-generate-gear-1440x900.png` |
+| 导出落地页 | 用真实 export_jobs 字段渲染 | PASS（路径/ZIP/时长/音轨/静音数正确；无 ZIP 时按钮隐藏；复制有兜底） | `visual/understandable-ui/export-done-modal-1440x900.png` |
+| 全量回归（§33 后） | `pytest -q` | PASS（724 passed / 32 deselected / 49.37s） | 02-test §33 |
 
 ## 4. 门禁记录
 

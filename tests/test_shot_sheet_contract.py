@@ -343,6 +343,30 @@ def test_toolbar_has_primary_export_and_more_menu() -> None:
     assert "function openPlatformModal" in SRC or "$('#platformBtn')?.addEventListener" in SRC
 
 
+def test_shot_card_generate_is_one_line_plus_gear() -> None:
+    """镜头卡出片入口：一行说清「做什么 · 画幅 · 花不花钱」，模型/分辨率收进齿轮。
+
+    2026-11-29 用户反馈三层下拉容易点错；主按钮必须直接出片。
+    """
+    assert '② 生成画面' in SRC and '② 重新生成' in SRC
+    assert "' · 免费'" in SRC
+    assert 'data-action="video-settings"' in SRC
+    assert 'data-gen="gen"' not in SRC
+    # 齿轮菜单里仍要能换模型与分辨率
+    assert 'data-menu="video"' in SRC and 'data-model=' in SRC and 'data-res=' in SRC
+
+
+def test_export_landing_page_and_assets_hint() -> None:
+    """导出后要能看到成片在哪；资产库折叠条要说明「可以不建」。"""
+    assert 'id="exportDoneModal"' in SRC and 'id="edPath"' in SRC
+    assert "function showExportDone(" in SRC
+    # 没有 ZIP 时不该留一个复制 ZIP 的按钮
+    assert "copyZip.hidden = !zip" in SRC
+    # 剪贴板被拦截时要退回「选中路径」
+    assert "document.execCommand('copy')" in SRC
+    assert "没有可以不建" in SRC
+
+
 def test_production_pipeline_and_upload_entry_exist() -> None:
     """制作流水线：六步 + 下一步 CTA；定妆图上传入口不能再藏起来。"""
     assert 'id="pipeNext"' in SRC
