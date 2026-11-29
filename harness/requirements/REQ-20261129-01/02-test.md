@@ -553,6 +553,40 @@ mp4=39569 bytes · zip 存在
 | 本需求回归契约 | `pytest tests/test_shot_sheet_contract.py tests/test_role_library_contract.py tests/test_script_list_perf.py tests/test_ui_contract.py -q` | 34 passed |
 | 内联 JS 语法 | `node vm.Script` 检查 `web/bee-studio.html` | 退出码 0 |
 
+## 23. V 视觉验收（G4 前，2026-11-29）
+
+矩阵来源：需求包 `visual/config.json`（page=home，state=default，视口 1440×900 / 768×1024 / 375×812）。
+采集：`agent-browser` 真实浏览器，项目取最近一个 `proj-1795774190`（A/B 各 5 镜）。
+
+| 截图 | 视口 | 内容 | 结论 |
+|---|---|---|---|
+| `visual/ref/ref-home-default-1440x900.png` | 1440×900 | 冻结参考（桌面默认态，A 版镜头墙） | 参考已冻结 |
+| `visual/shot/home-default-1440x900.png` | 1440×900 | 桌面默认态：三栏完整，左项目列表 / 中镜头墙 / 右检查器 / 底部时间轴 | PASS |
+| `visual/shot/home-default-768x1024.png` | 768×1024 | 平板单栏 | PASS |
+| `visual/shot/home-default-375x812.png` | 375×812 | 手机单栏首屏（项目列表） | PASS |
+| `visual/shot/a版18秒-home-default-1440x900.png` | 1440×900 | 清单表 + A 版 + 目标 18s（18s 高亮、5 镜入片、提示 5 镜超 3s） | PASS |
+| `visual/shot/b版25秒-home-default-1440x900.png` | 1440×900 | 清单表 + B 版 + 目标 25s（总时长 25.0s / 目标 25.0s · 正好） | PASS |
+
+横向溢出实测（`document.documentElement.scrollWidth - clientWidth`）：375 → 0，768 → 0。
+
+### 23.1 G3 审查项的浏览器复核
+
+| 项 | 操作 | 结果 | 证据 |
+|---|---|---|---|
+| RV-07 心色可录入 | 清单表第 1 镜心色下拉选「暖」→ 等 autosave → `GET /api/bee/script/proj-1795774190` | `emotion_color` 由「中性」变「暖」并落库；随后改回「中性」，DB 复核已恢复 | `visual/v-rv07-emotion-select-1440x900.png` |
+| RV-08 本地降级标注 | 仅在自动化浏览器 profile 的 localStorage 写入 `bee-plat-proj-1795774190`（res=1080p，不落库）后刷新 | 芯片显示 `16:9 · 720p（本地降级） · 30fps · 无BGM · 环境音`；随后删除该键 | `visual/v-rv08-local-downgrade-1440x900.png` |
+
+说明：
+
+- 清单表 `min-width:1040px`，1440 下中栏约 860px，表体横向滚动查看右侧「画面大字 / 心色 / 首帧 / 自检」；这是密集表的既有策略，不是本次新增缺陷。2026-11-29 18:09 经峰哥确认「保持横向滚动」，不收窄列宽。
+- 「分辨率已手改」标记由静态契约 `test_emotion_color_and_res_downgrade_are_visible` 守卫，本轮未在真实项目上点改分辨率（避免改动业务数据）。
+
+### 23.2 数据处置
+
+- 心色测试值「暖」已改回「中性」，DB 复核通过。
+- 目标时长只在自动化浏览器 profile 的 localStorage：A 版 18s、B 版 25s（与 §9 覆盖值一致）；RV-08 临时预设键已删除。
+- 未新增或删除任何项目 / 镜头 / 角色。
+
 
 
 

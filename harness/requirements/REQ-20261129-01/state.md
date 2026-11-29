@@ -51,6 +51,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] G2 门禁：峰哥 2026-11-29 16:55 确认，同意进入 G3 审查
 - [x] G3 审查（独立只读子代理）：10 项（致命 6 / 建议 4），已写入 03-review.md
 - [x] G3 审查修复：RV-01~RV-10 全部修复，新增 5 条回归契约（见 02-test §22）
+- [x] V 视觉验收准备：包内矩阵 5 张截图 + 冻结参考 + RV-07/08 浏览器复核（见 02-test §23）
 
 ## 2. 阻塞
 
@@ -81,6 +82,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 G1: PASS | 确认人: 峰哥 | 时间: 2026-11-29 00:40 | 确认原文: "按这个文档需要功能来做前端界面的功能需求。你自己也要学会自己去对标功能需求。全网。"
 G2: PASS | 确认人: 峰哥 | 时间: 2026-11-29 16:55 | 确认原文: "G2 确认：703 项全过，AC-01~09 均有证据，覆盖值 A 版 18 秒/B 版 25 秒已验证，同意进入 G3 审查。"
 G3: PASS | 确认人: 峰哥 | 时间: 2026-11-29 17:35 | 确认原文: "确认 G3 通过，提交并推送"（门禁决策卡所选项）
+V: PASS | 确认人: 峰哥 | 时间: 2026-11-29 18:09 | 确认原文: "确认 V 通过（推荐）"（门禁决策卡所选项） | 参考: visual/ref/ref-home-default-1440x900.png | 视口: 1440x900/768x1024/375x812 | 状态: default | 截图: visual/shot/ 5 张
 G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 ```
 
@@ -91,6 +93,7 @@ G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 | G1 | PASS | init + 人工确认 | 00-requirement.md §6 |
 | G2 | PASS | 全量 703 passed + AC-01~09 证据 + 覆盖值验证，峰哥确认 | 02-test.md §21 |
 | G3 | PASS | 审查 10 项全部修复 + 全量 708 passed + 回归契约 34 passed，峰哥确认 | 03-review.md §5、02-test.md §22 |
+| V | PASS | 包内 visual/config.json 矩阵 5 张截图 + 冻结参考 + RV-07/08 浏览器复核，峰哥确认 | 02-test.md §23、visual/shot/ |
 
 ## 5. 未验证项
 
@@ -101,8 +104,8 @@ G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 ## 6. 下一步
 
 1. G3 已通过（峰哥 2026-11-29 17:35），修复提交 `8976450` 已推送 origin/main
-2. 等峰哥提供真实 `角色三视图-正规版.png`，用「📤 上传定妆图」覆盖 `r_dd60194e` 草稿并重验锁脸观感
-3. 过 G4 发布门禁（UI 需求需连带 V 视觉验收）
+2. V 视觉验收已备齐（02-test §23），等峰哥 V 确认原文后跑 G4（UI 需求必须连带 V）
+3. 等峰哥提供真实 `角色三视图-正规版.png`，用「📤 上传定妆图」覆盖 `r_dd60194e` 草稿并重验锁脸观感
 
 ## 7. 交接摘要（可选）
 
@@ -127,3 +130,6 @@ G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 | 3 | 浏览器实测：搜索 / 新建 / 批量删除 | 0 | `visual/p2-role-search-1440x900.png`、`visual/p2-role-batch-1440x900.png` |
 | 4 | `pytest tests/test_shot_sheet_contract.py tests/test_role_library_contract.py tests/test_script_list_perf.py tests/test_ui_contract.py -q`（G3 修复后） | 0 | 34 passed |
 | 5 | `node vm.Script` 检查 `web/bee-studio.html`（G3 修复后） | 0 | 内联脚本可解析 |
+| 6 | `agent-browser` 采集 1440/768/375 + A/B 两版共 5 张 | 0 | `visual/shot/` |
+| 7 | 横向溢出实测：375/768 `scrollWidth-clientWidth` | 0 | 02-test §23 |
+| 8 | `gate REQ-20261129-01 --stage V` | 2 | 仅缺 V 人确认（02-test §23） |
