@@ -1,13 +1,13 @@
 # 接手指南（引擎自动生成，勿手改）
 
-- 生成时间：2026-11-29 18:14
+- 生成时间：2026-11-30 02:44
 - 需求：REQ-20261128-06
 - 当前阶段：test
 - 项目：F:\TTS2\breeze-tts
 
 ## 1. 现在做到哪
-- 验收点：3/3 有结论与证据
-- 未过：无
+- 验收点：0/3 有结论与证据
+- 未过：AC-01（证据过期（>24h）：harness/requirements/REQ-20261128-06/logs/pytest-default.txt）、AC-02（证据过期（>24h）：harness/requirements/REQ-20261128-06/logs/collect-real-tts.txt）、AC-03（证据过期（>24h）：harness/requirements/REQ-20261128-06/logs/pytest-default.txt）
 - 覆盖取值：未声明
 
 ## 2. 门禁最新结论

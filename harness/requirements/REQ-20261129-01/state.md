@@ -3,7 +3,7 @@ req_id: REQ-20261129-01
 stage: done
 status: active
 owner: 峰哥
-updated: 2026-11-29
+updated: 2026-11-30
 size: L2
 entry: /harness init
 hits: ["verify-and-stop", "finesse-brief", "ui-design"]
@@ -71,6 +71,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 采样中中断验证：step 6/20 打断，8s 清队列、history 记 execution_interrupted、无半截产物（见 02-test §39）
 - [x] 停止文案分两段：先「正在停止 · 等当前采样步结束」，ComfyUI 队列真清空后才「已停止」并解锁（见 02-test §40）
 - [x] 读取 ComfyUI 显存占用：vram_state() + poll.gpu + 停止中显示「显存 x/y GB」，超时兜底不再谎报已停止（见 02-test §41）
+- [x] 后续批次收口（2026-11-30）：`cf3efc4..41e532b` 共 17 个提交，接口只加字段、无库结构变更；验证与清理见 02-test §25~§41，发布材料见 04-release §7
 
 ## 2. 阻塞
 
@@ -106,6 +107,10 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 预算不再误判 | `test_poll_timeout_extends_while_still_in_comfy_queue` | PASS（队列还在 → 续跑；队列空了才判超时） | 02-test §28.1 |
 | 真实任务进度在卡内 | 刷新 + 切项目（c5f8cac2 实跑中） | PASS（「执行中… · 已用 66:45」显示在图片区；顶部无状态条） | `visual/understandable-ui/progress-in-card-live-1440x900.png` |
 | 全量回归（§28.1 后） | `pytest -q` | PASS（718 passed / 32 deselected / 185.73s） | 02-test §28.1 |
+| 出片停止链路 | 真实 ComfyUI interrupt（loading / sampling 各一次） | PASS（8s 内队列清空；`execution_interrupted`；无半截产物） | 02-test §35、§39 |
+| 停止文案与显存 | 真实浏览器 + 注入式文案验证 | PASS（正在停止 → 已停止；显存 7.0/7.9 GB；超时分支不再谎报） | 02-test §40、§41、`visual/understandable-ui/cancel-stopping-1440x900.png` |
+| 全量收口回归 | `pytest -q` | PASS（733 passed / 32 deselected / 60.84s） | 02-test §41 |
+| G4 门禁复跑 | `harness.mjs gate REQ-20261129-01 --stage G4` | PASS（exit 0，5 项全 PASS） | 本轮命令输出 |
 | 项目删除 | `DELETE /api/bee/script/{pid}` + 浏览器点 🗑 | PASS（行与资产清空、无残留、再删 404；当前项目不变） | 02-test §29 |
 | 选中项目持久化 | 设当前项目后刷新 | PASS（仍是原项目，不跳回最新） | 02-test §29 |
 | 左栏资产库折叠 | 真实浏览器统计可见项目卡 | PASS（2 张 → 6 张） | `visual/understandable-ui/left-sidebar-collapsed-assets-1440x900.png` |
@@ -154,9 +159,10 @@ G4: PASS | 确认人: 峰哥 | 时间: 2026-11-29 18:14 | 确认原文: "确认 
 
 ## 6. 下一步
 
-1. 本需求已收口：G1/G2/G3/V/G4 全部 PASS，发布材料见 `04-release.md`
-2. 唯一未验证项：真实 `角色三视图-正规版.png` 上传后锁脸观感（等峰哥提供素材，不阻塞收口）
-3. 发布后按 `04-release.md` §5 做 10 分钟监控
+1. 本需求已收口：G1/G2/G3/V/G4 全部 PASS；G4 后 17 个提交（`cf3efc4..41e532b`）已并入发布材料 `04-release.md` §7
+2. 已知限制：ComfyUI `interrupt` 只在当前采样步结束才生效（720p 实测约 4.5 分钟），界面用「正在停止 + 显存占用」如实展示，不再提前报「已停止」
+3. 唯一未验证项：真实 `角色三视图-正规版.png` 上传后的锁脸观感（等素材，不阻塞收口）
+4. 发布后按 `04-release.md` §5 做 10 分钟监控
 
 ## 7. 交接摘要（可选）
 
