@@ -2459,6 +2459,29 @@ def handle_delete(h: BaseHTTPRequestHandler, path: str) -> bool:
                     "unbound_scenes": unbound_scenes, "unbound_shots": unbound_shots})
         return True
 
+    # ---- DELETE /api/bee/script/{pid} —— 删项目 ----
+    # 只删数据库行与项目级资产，**不动已经生成的视频/音频文件**（那是用户的成品）。
+    if len(parts) == 4 and parts[0:3] == ["api", "bee", "script"]:
+        pid = parts[3]
+        _db_init()
+        with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
+            removed = conn.execute("DELETE FROM scripts WHERE project_id=?", (pid,)).rowcount
+            if not removed:
+                _h_json(h, {"error": "项目不存在"}, 404)
+                return True
+            conn.execute("DELETE FROM scenes WHERE project_id=?", (pid,))
+            conn.execute("DELETE FROM ab_metrics WHERE project_id=?", (pid,))
+            conn.execute("DELETE FROM export_jobs WHERE project_id=?", (pid,))
+            conn.commit()
+        # 项目级资产（场景/道具/群演组）跟着删，避免 assets.json 里留孤儿
+        with _ASSETS_LOCK:
+            data = _assets_read_all()
+            if pid in data:
+                data.pop(pid, None)
+                _assets_write_all(data)
+        _h_json(h, {"ok": True, "removed": removed})
+        return True
+
     # ---- DELETE /api/images/{name} —— 删掉一张出图（含侧车元数据）----
     if len(parts) == 3 and parts[0:2] == ["api", "images"]:
         from api import image_gen

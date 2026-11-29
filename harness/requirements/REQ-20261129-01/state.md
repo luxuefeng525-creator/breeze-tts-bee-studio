@@ -58,6 +58,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 收口后改造「看得懂」：全局任务条 + 三步上手；修复 `</script>` 字面量截断导致绑定从未执行（见 02-test §27）
 - [x] 收口后再改：删除顶部状态条，进度只长在镜头卡图片区；刷新后按 job.project_id/shot_id 接回原卡（见 02-test §28）
 - [x] 连带修复：轮询预算到期先查 ComfyUI 队列，还在跑就续等，不再误判 failed；两条被误判的任务已救回（见 02-test §28.1）
+- [x] 收口后再改：选中项目持久化 + 项目删除（含二次确认与残留清理）+ 左栏资产库折叠（见 02-test §29）
 
 ## 2. 阻塞
 
@@ -93,6 +94,10 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 预算不再误判 | `test_poll_timeout_extends_while_still_in_comfy_queue` | PASS（队列还在 → 续跑；队列空了才判超时） | 02-test §28.1 |
 | 真实任务进度在卡内 | 刷新 + 切项目（c5f8cac2 实跑中） | PASS（「执行中… · 已用 66:45」显示在图片区；顶部无状态条） | `visual/understandable-ui/progress-in-card-live-1440x900.png` |
 | 全量回归（§28.1 后） | `pytest -q` | PASS（718 passed / 32 deselected / 185.73s） | 02-test §28.1 |
+| 项目删除 | `DELETE /api/bee/script/{pid}` + 浏览器点 🗑 | PASS（行与资产清空、无残留、再删 404；当前项目不变） | 02-test §29 |
+| 选中项目持久化 | 设当前项目后刷新 | PASS（仍是原项目，不跳回最新） | 02-test §29 |
+| 左栏资产库折叠 | 真实浏览器统计可见项目卡 | PASS（2 张 → 6 张） | `visual/understandable-ui/left-sidebar-collapsed-assets-1440x900.png` |
+| 全量回归（§29 后） | `pytest -q` | PASS（721 passed / 32 deselected / 161.28s） | 02-test §29 |
 
 ## 4. 门禁记录
 

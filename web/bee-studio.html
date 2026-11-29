@@ -219,6 +219,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   min-height: 0;
 }
 .project-card {
+  position: relative;
   padding: var(--space-2) var(--space-3);
   background: var(--panel);
   border: 1px solid var(--border);
@@ -226,6 +227,19 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   cursor: pointer;
   transition: border-color var(--transition), box-shadow var(--transition), transform var(--transition);
 }
+/* 项目删除：默认淡显，避免误点；触屏没有 hover，始终半透明可见 */
+.project-card .pc-del {
+  position: absolute; right: 6px; bottom: 5px;
+  width: 22px; height: 22px; border-radius: 6px;
+  display: grid; place-items: center;
+  font-size: 12px; color: var(--text-faint);
+  background: transparent; border: 1px solid transparent;
+  opacity: 0; transition: opacity .15s, color .15s, border-color .15s, background .15s;
+}
+.project-card:hover .pc-del, .project-card:focus-within .pc-del { opacity: 1; color: var(--text-muted); border-color: var(--border); }
+.project-card .pc-del:hover { color: #ff7b6b; border-color: rgba(231,76,60,.5); background: rgba(231,76,60,.12); }
+@media (hover: none) { .project-card .pc-del { opacity: .65; } }
+.project-card .pc-meta { padding-right: 26px; }
 .project-card:hover {
   border-color: var(--primary);
   box-shadow: var(--glow);
@@ -249,6 +263,23 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   display:flex; gap: var(--space-2); align-items:center;
 }
 .project-card .pc-meta span { display:flex; align-items:center; gap: var(--space-1); }
+/* 资产库折叠条：默认收起，把左栏还给项目列表 */
+.assets-toggle {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin: 2px var(--space-2) var(--space-2);
+  padding: 6px var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--panel-2); color: var(--text-muted);
+  font-size: var(--font-xs); cursor: pointer; text-align: left;
+}
+.assets-toggle:hover { border-color: var(--primary); color: var(--text); }
+.assets-toggle .at-hint {
+  flex: 1; color: var(--text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.assets-toggle .at-caret { transition: transform .15s; }
+.assets-toggle[aria-expanded="true"] .at-caret { transform: rotate(180deg); }
+#assetsPane.collapsed { display: none; }
 
 /* REQ-20261129-02 切片 1：场次树 */
 .scene-tree-block {
@@ -1711,6 +1742,13 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 
     <div class="projects-list" id="projectsList"></div>
 
+    <!-- 资产库默认收起：33 个项目时，四个空资产组会把项目列表挤到只剩两行 -->
+    <button class="assets-toggle" id="assetsToggle" aria-expanded="false">
+      <span>📦 资产库</span>
+      <span class="at-hint" id="assetsToggleHint">场次 / 场景 / 群演 / 道具</span>
+      <span class="at-caret">▾</span>
+    </button>
+    <div id="assetsPane" class="collapsed">
     <div class="scene-tree-block">
       <div class="scene-tree-head">
         <h4>场次</h4>
@@ -1739,6 +1777,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
         <button id="addPropBtn" title="新建道具" aria-label="新建道具">＋</button>
       </div>
       <div class="asset-list" id="propList"></div>
+    </div>
     </div>
   </aside>
 
@@ -2359,6 +2398,9 @@ async function syncProjectsFromDB() {
     }))).filter(Boolean);
     state.projects = loaded;
     state.projectsLoaded = true;
+    // 刷新后优先回到上次选中的项目，避免跳回最新建的那个
+    const _savedPid = localStorage.getItem('bee-active-project');
+    if (_savedPid && loaded.some(p => p.id === _savedPid)) state.activeProjectId = _savedPid;
     if (!state.activeProjectId && loaded.length) {
       state.activeProjectId = loaded[0].id;
     }
@@ -2369,9 +2411,7 @@ async function syncProjectsFromDB() {
     const _active = getActiveProject();
     if (_active) $('#projectTitleInput').value = _active.name;
     // 自动选第一个项目
-    if (!state.activeProjectId && loaded.length) {
-      state.activeProjectId = loaded[0].id;
-    }
+    // 项目已按上次选择恢复
     renderProjects();
     renderSceneTree();
     loadProjectAssets(getActiveProject());
@@ -3556,6 +3596,35 @@ function bindPublish() {
   });
 }
 
+// 删除项目：只删库里的项目行与项目级资产，不动已经生成到磁盘的视频/配音
+async function deleteProject(pid) {
+  const p = state.projects.find(x => x.id === pid);
+  if (!p) return;
+  const n = (p.shots || []).length;
+  if (!confirm(`删除项目「${p.name}」？\n\n会删掉 ${n} 个镜头，以及这个项目下的场次、场景资产、群演组、道具设置。\n已经生成到磁盘的视频/配音文件不会被删除。\n\n删除后不可恢复。`)) return;
+  try {
+    const r = await fetch(`${BT}/api/bee/script/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    state.projects = state.projects.filter(x => x.id !== pid);
+    try { localStorage.removeItem('bee-ver-' + pid); } catch {}
+    if (state.activeProjectId === pid) {
+      const next = state.projects[0];
+      state.activeProjectId = next ? next.id : null;
+      try {
+        if (next) localStorage.setItem('bee-active-project', next.id);
+        else localStorage.removeItem('bee-active-project');
+      } catch {}
+    }
+    renderProjects();
+    if (state.activeProjectId) switchProject(state.activeProjectId);
+    else { state.activeShotId = null; renderStoryboard(); renderInspector(); renderTimeline(); }
+    showToast(`🗑 已删除项目「${p.name}」`, 'success');
+  } catch (e) {
+    showToast('❌ 删除失败：' + e.message, 'error');
+  }
+}
+
 // -------------------------- Render Projects ---------------------------
 function renderProjects() {
   const list = $('#projectsList');
@@ -3581,8 +3650,12 @@ function renderProjects() {
         <span>⏱ ${fmtTime(p.totalDuration)}</span>
         <span>· ${p.updated}</span>
       </div>
+      <button class="pc-del" title="删除这个项目">🗑</button>
     `;
-    el.addEventListener('click', () => switchProject(p.id));
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.pc-del')) { deleteProject(p.id); return; }
+      switchProject(p.id);
+    });
     list.appendChild(el);
   });
   $('#projectsCount').textContent = state.projects.length;
@@ -3590,6 +3663,8 @@ function renderProjects() {
 
 function switchProject(id) {
   state.activeProjectId = id;
+  // 记住上次选中的项目：刷新后回到这里，而不是跳回最新建的那个
+  try { localStorage.setItem('bee-active-project', id); } catch {}
   state.activeShotId = null;
   state.activeSceneId = null;
   renderProjects();
@@ -3738,6 +3813,32 @@ async function loadProjectAssets(project) {
     renderShotExtras(getActiveShot());
     renderShotProps(getActiveShot());
     renderContinuity(getActiveShot());
+  }
+  syncAssetsPane();
+}
+
+// 资产库：有内容自动展开，全空保持收起（把左栏高度让给项目列表）
+function syncAssetsPane() {
+  const pane = $('#assetsPane'), btn = $('#assetsToggle'), hint = $('#assetsToggleHint');
+  if (!pane || !btn) return;
+  const counts = [
+    ['场次', document.querySelectorAll('#sceneTree .scene-node').length || 0],
+    ['场景', document.querySelectorAll('#sceneAssetList .asset-item').length || 0],
+    ['群演', document.querySelectorAll('#extraGroupList .asset-item').length || 0],
+    ['道具', document.querySelectorAll('#propList .asset-item').length || 0],
+  ].map(([label, n]) => [label, n]);
+  const assetN = counts.slice(1).reduce((s, [, n]) => s + n, 0);
+  // 每个项目都会自动补一个「场次 1」，它不算真实内容
+  const shouldOpen = assetN > 0 || counts[0][1] > 1;
+  if (hint) {
+    hint.textContent = assetN || counts[0][1] > 1
+      ? counts.filter(([, n]) => n).map(([l, n]) => `${l} ${n}`).join(' · ')
+      : '场次 / 场景 / 群演 / 道具';
+  }
+  // 用户手动操作过就尊重用户选择；否则有真实内容时自动展开
+  if (!btn.dataset.touched && shouldOpen) {
+    pane.classList.remove('collapsed');
+    btn.setAttribute('aria-expanded', 'true');
   }
 }
 
@@ -8130,6 +8231,18 @@ document.addEventListener('DOMContentLoaded', () => {
   modal?.addEventListener('click', (e) => { if (e.target === modal) close(); });
   if (!localStorage.getItem('bee-howto-seen')) setTimeout(() => modal?.classList.add('open'), 900);
   // 刷新后把还在跑的后台任务接回它自己的镜头卡（进度条在图片里）
+  // 资产库折叠：用户点过一次就尊重用户，不再自动展开
+  const assetsBtn = $('#assetsToggle');
+  if (assetsBtn) {
+    assetsBtn.addEventListener('click', () => {
+      const pane = $('#assetsPane');
+      if (!pane) return;
+      const open = pane.classList.toggle('collapsed') === false;
+      assetsBtn.setAttribute('aria-expanded', String(open));
+      assetsBtn.dataset.touched = '1';
+    });
+    syncAssetsPane();
+  }
   setTimeout(() => JobResume.restore(), 1600);
 });
 </script>
