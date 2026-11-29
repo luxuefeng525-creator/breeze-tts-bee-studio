@@ -1012,3 +1012,31 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 可见张数 | 同上 | 首行 2 张完整（bottom 536 < 墙 bottom 772）；第二行 2 张只遮底部 64px |
 | 截图 | 真实浏览器 | `visual/understandable-ui/shot-wall-two-column-280.png` |
 | 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_ui_contract.py -q` | 36 passed |
+
+## 39. 采样中中断验证（2026-11-30）
+
+用户原话：「先测采样中中断」。§35 的两次取消都发生在 loading 阶段，采样开始后打断一直没验。
+
+真任务（job `b88e4772-62c1-440c-aa02-05b2ea555095`，480p / 1s，不绑定项目与镜头）：
+
+1. 0–110s 一直 `loading`；112s 进入 `sampling`（step 4/20），step 6/20 时 cancel，
+   返回 `{"ok":true,"where":"running"}`。
+2. 8 秒后 `/queue` 清空（run=0 / pending=0）—— 采样中打断生效。
+3. poll 返回 `failed / 已取消（用户手动停止）`，文案没被 execution_error 覆盖（§35 的守卫生效）。
+4. `/history` 里 `status_str=error`、`completed=false`，消息含 `execution_interrupted`
+   （`node_id=8`，KSampler）—— ComfyUI 确实在采样器里被打断。
+5. `outputs` 为空；`data/videos` 与 `F:\ComfyUI-core\output` 在测试窗口内都没有新文件
+   —— 采样中打断**不留半截产物**。
+
+附带发现：为了空出 GPU 先停了占卡的 720p / 5s 任务 `038cedec…`，cancel 立刻返回
+`where=running`、DB 也立刻写「已取消」，但 `/queue` 直到约 **4.5 分钟**后才清空。
+interrupt 只在当前采样步结束时生效，720p / 121 帧单步耗时长，所以「停止生成」不是瞬时，
+界面只能靠轮询文案告知已取消。
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 采样中打断 | 真任务，step 6/20 时 cancel | PASS（8s 内队列清空） |
+| 状态与文案 | `GET /api/video/poll/{job}` | `failed / 已取消（用户手动停止）` |
+| ComfyUI 侧证据 | `GET /history/{job}` | `execution_interrupted` @ node 8 (KSampler)，`completed=false` |
+| 半截产物 | `data/videos` + ComfyUI output 目录 | 0 个新文件 |
+| 停止延迟（720p） | 停掉占卡任务并计时 | 约 4.5 分钟后队列才空，期间 GPU 仍 99% |
