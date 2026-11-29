@@ -56,6 +56,8 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 收口后修复：报错「详情」折叠 + 视频统一 Wan2.2 5B + 真实出片 587 秒（见 02-test §25）
 - [x] 收口后增强：进度条进镜头预览（真实采样步数）+ PyTorch cu130（见 02-test §26）
 - [x] 收口后改造「看得懂」：全局任务条 + 三步上手；修复 `</script>` 字面量截断导致绑定从未执行（见 02-test §27）
+- [x] 收口后再改：删除顶部状态条，进度只长在镜头卡图片区；刷新后按 job.project_id/shot_id 接回原卡（见 02-test §28）
+- [x] 连带修复：轮询预算到期先查 ComfyUI 队列，还在跑就续等，不再误判 failed；两条被误判的任务已救回（见 02-test §28.1）
 
 ## 2. 阻塞
 
@@ -85,6 +87,12 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 三步上手 | 清 seen 后 reload / 点按钮 / 点知道了 | PASS（自动弹、按钮开、关闭写 `bee-howto-seen`） | 02-test §27、`visual/understandable-ui/howto-and-genbar-1440x900.png` |
 | 内联脚本截断回归 | `pytest tests/test_shot_sheet_contract.py -q` | PASS（26 passed，含 `test_inline_script_has_no_premature_closing_tag`） | 02-test §27 |
 | 全量回归（本轮） | `pytest -q` | PASS（716 passed / 32 deselected / 435.52s） | 02-test §27 |
+| 进度移回卡片 | 临时 running 任务 + 刷新 | PASS（图片区内出现进度条；`#genBar` 已移除） | 02-test §28、`visual/understandable-ui/progress-in-card-1440x900.png` |
+| 任务归属落库 | `test_video_job_keeps_shot_binding` | PASS（project_id/shot_id 通读，整行写回不覆盖） | 02-test §28 |
+| 全量回归（§28 后） | `pytest -q` | PASS（717 passed / 32 deselected / 196.27s） | 02-test §28 |
+| 预算不再误判 | `test_poll_timeout_extends_while_still_in_comfy_queue` | PASS（队列还在 → 续跑；队列空了才判超时） | 02-test §28.1 |
+| 真实任务进度在卡内 | 刷新 + 切项目（c5f8cac2 实跑中） | PASS（「执行中… · 已用 66:45」显示在图片区；顶部无状态条） | `visual/understandable-ui/progress-in-card-live-1440x900.png` |
+| 全量回归（§28.1 后） | `pytest -q` | PASS（718 passed / 32 deselected / 185.73s） | 02-test §28.1 |
 
 ## 4. 门禁记录
 

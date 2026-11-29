@@ -719,3 +719,56 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 
 
 
+
+## 28. 进度条移回镜头卡图片区（2026-11-29）
+
+用户原话：「帮我优化界面，把进度条移到图片 2 位置」（图片 2 = 镜头卡的预览区）。
+
+改动：
+
+1. 删掉顶部 `#genBar` 整条（HTML/CSS/`GenBar` 模块），进度只在镜头卡的 `.shot-preview` 里；
+   `videoProgress()` 统一口径，卡片内实时进度和刷新后的接回共用同一套文案。
+2. `JobResume`：刷新/切版本/切项目后，按 `job.project_id + job.shot_id` 把仍在跑的任务画回它自己的卡片
+   （每 5 秒轮询一次；同一镜只跟一个任务；跨版本时提示「切到 X 版可看进度」而不是硬画）。
+3. 后端持久化归属：`video_jobs` 新增 `project_id` / `shot_id`（迁移 `ALTER TABLE`），
+   `POST /api/video/generate` 接收并落库；轮询路径整行写回时不会把归属冲空。
+4. 镜头 id 落库：`autosave` 写入 `id`，读取用 `sh.id || s-<pid>-<i>`。
+   以前只在内存按下标生成，A/B 复制或刷新后 id 会变，任务绑定必然断。
+5. 引导文案同步改成「进度条就在这张卡的图片区」。
+
+真实验证：
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 顶部状态条已移除 | 真实浏览器 DOM | `#genBar` 不存在；`GenBar.` 0 处引用 |
+| 进度画回卡片 | 临时插入一条 running 任务（project/shot 指向 A 版第 1 镜）后刷新 | 卡片图片区出现「排队中… · 已用 0:51（预计 3–10 分钟）」+ 进度槽；见 `visual/understandable-ui/progress-in-card-1440x900.png`；验证后已删除该临时行 |
+| 归属不丢 | `pytest tests/test_comfyui_provider.py -q` | `test_video_job_keeps_shot_binding` 通过（整行写回空值不覆盖） |
+| 契约 | `pytest tests/test_shot_sheet_contract.py -q` | 通过（断言无 `#genBar`、`JobResume`、id 落库） |
+| 内联脚本 | `node` 解析 | parse OK，无提前结束标签 |
+| 全量回归 | `pytest -q` | 717 passed / 32 deselected（196.27s） |
+
+如实说明：
+
+- 本轮开始前在跑的两个真实任务（c5f8cac2 / 591180ef）是**改造前**创建的，DB 里没有归属，
+  无法自动接回卡片；而且它们在 19:44 / 20:0x 被面板按「本地 30 分钟预算」标成 `failed`，
+  但 ComfyUI 队列里 `c5f8cac2` **仍在跑**（1280×704×121 帧压缩中）。这属于另一个问题（预算到期误判失败），
+  不在本次改动范围内，已单独提出。
+
+### 28.1 连带修复：预算到期不再误判「还在跑」为失败
+
+- 现象：c5f8cac2（1280×704×121 帧）在 ComfyUI 里仍在压片，面板到了本地 30 分钟预算就写 `failed`；
+  界面判死，结果即使出来也回填不进来。591180ef 排在它后面同样被标死。
+- 修复：`_poll_video_job` 预算到期后，先查 ComfyUI `/queue`：状态仍是 `running/queued` 就续一轮预算继续等；
+  只有队列里也没有了才写 `failed` 并做参考图/显存清理。
+- 救回：把这两条任务从 `failed` 改回 `running` 并重启面板，`resume_pending_video_jobs()` 重新挂上轮询
+  （实测 poll_count 连续增长，状态保持 running）。
+- 回归：`test_poll_timeout_extends_while_still_in_comfy_queue`（队列还在 → 续跑；队列空了 → 才判超时）。
+
+真实验证（无造数，直接跑在真实任务上）：
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 进度在图片区 | 刷新后切到该任务所属项目 | 第 1 镜卡片图片区显示「执行中… · 已用 66:45（预计 3–10 分钟）」；见 `visual/understandable-ui/progress-in-card-live-1440x900.png` |
+| 顶部无状态条 | 同页 DOM | `#genBar` 不存在 |
+| 只跟一条 | 同镜两条任务 | 先跟提交更早的那条，排队那条不抢文案 |
+| 全量回归（含本修复） | `pytest -q` | 718 passed / 32 deselected（185.73s） |

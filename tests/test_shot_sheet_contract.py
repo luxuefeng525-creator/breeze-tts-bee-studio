@@ -294,17 +294,27 @@ def test_generation_progress_lives_in_shot_preview() -> None:
 
 
 def test_global_gen_bar_and_onboarding_exist() -> None:
-    """全局任务条 + 三步上手：用户要知道现在在跑哪一镜、下一步点哪。"""
-    assert 'id="genBar"' in SRC and 'id="genBarText"' in SRC and 'id="genBarFill"' in SRC
-    assert "const GenBar = (() => {" in SRC
-    assert "GenBar.start(jobId" in SRC and "GenBar.update(jobId" in SRC
-    assert "GenBar.restore()" in SRC
+    """进度条只长在镜头卡的图片区：刷新后后台任务要能接回原来那张卡。
+
+    2026-11-29 用户要求「把进度条移到图片位置」：顶部那条状态条已删除，
+    改为 JobResume 按 job.project_id/shot_id 把仍在跑的任务画回对应镜头卡。
+    """
+    assert 'id="genBar"' not in SRC and "GenBar." not in SRC
+    assert "function videoProgress(" in SRC
+    assert "const JobResume = (() => {" in SRC
+    assert "JobResume.restore()" in SRC
+    # 后端必须持久化任务归属，否则刷新后无从判断画回哪一镜
+    assert "shot_id: shot.id" in SRC and "project_id: project.id" in SRC
+    # 镜头 id 必须落库：只在内存里按下标生成，A/B 复制或刷新后绑定就断
+    assert "id: sh.id ||" in SRC and "id: s.id || null" in SRC
     assert 'id="howToBtn"' in SRC and 'id="howToModal"' in SRC
     assert "bee-howto-seen" in SRC
     assert "三步做出第一条片子" in SRC
     assert "生成失败，点镜头卡的 🎬 重试" in SRC
     router = (HTML.resolve().parents[1] / "api" / "router.py").read_text(encoding="utf-8")
     assert "read_progress" in router
+    assert 'for _col in ("project_id", "shot_id")' in router
+    assert '"shot_id": shot_id' in router
 
 
 def test_inline_script_has_no_premature_closing_tag() -> None:

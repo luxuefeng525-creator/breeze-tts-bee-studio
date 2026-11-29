@@ -686,35 +686,13 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   transition: width .6s ease;
 }
 .gen-progress .gp-text {
-  font-size: var(--font-xs); color: var(--text-muted);
+  font-size: var(--font-sm); color: var(--text); font-weight: 500;
+  text-align: center; max-width: 92%;
   font-variant-numeric: tabular-nums; line-height: 1.5;
 }
 .gen-fail {
   color: var(--text-muted); font-size: var(--font-xs);
   padding: var(--space-3); text-align: center;
-}
-/* 全局任务状态条：本地单卡串行，必须一眼看到「现在在跑哪一镜」 */
-.gen-bar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 6px var(--space-5);
-  background: rgba(var(--accent-rgb), .08);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--font-xs); color: var(--text); font-weight: 500;
-}
-.gen-bar[hidden] { display: none !important; }
-.gen-bar .gb-dot {
-  width: 8px; height: 8px; border-radius: 50%; background: var(--primary);
-  animation: status-breathe 1.2s ease-in-out infinite; flex: none;
-}
-.gen-bar .gb-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
-.gen-bar .gb-track {
-  flex: 1; min-width: 80px; height: 5px; border-radius: 999px;
-  background: var(--panel-2); overflow: hidden;
-}
-.gen-bar .gb-track > i {
-  display: block; height: 100%; width: 0; border-radius: 999px;
-  background: linear-gradient(90deg, var(--primary), var(--accent));
-  transition: width .6s ease;
 }
 /* 三步上手 */
 .howto-steps { display: flex; flex-direction: column; gap: 10px; }
@@ -1782,13 +1760,6 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
       <button class="tb-btn ghost" id="exportAllBtn">⬇️ 导出成片</button>
     </div>
 
-    <!-- 全局任务状态：一眼看到「现在在跑哪一镜、排队第几、跑到哪」 -->
-    <div class="gen-bar" id="genBar" hidden>
-      <span class="gb-dot"></span>
-      <span class="gb-text" id="genBarText">生成中…</span>
-      <div class="gb-track"><i id="genBarFill"></i></div>
-    </div>
-
     <div class="pipeline-wrap">
     <nav class="pipeline" aria-label="制作流水线">
       <div class="pipe-item">
@@ -2315,7 +2286,9 @@ async function syncProjectsFromDB() {
         const detail = await apiBT('/api/bee/script/' + s.project_id);
         const shotsRaw = detail.shots || [];
         const allShots = shotsRaw.map((sh, i) => ({
-          id: `s-${s.project_id}-${i}`,
+          // 镜头 id 必须落库：出片任务靠它绑定（刷新后进度要画回同一张卡），
+          // 只用下标生成的话，A/B 版一复制 id 就变，绑定全断
+          id: sh.id || `s-${s.project_id}-${i}`,
           num: sh.scene_no || i + 1,
           title: sh.title || `镜头 ${i+1}`,
           char: sh.char || '主角',
@@ -2439,6 +2412,8 @@ async function autosaveProject() {
     ? [...(proj.versions.A || []), ...(proj.versions.B || [])]
     : proj.shots;
   const shotsPayload = allShots.map(s => ({
+    // 镜头 id 一起落库：出片任务用 job.shot_id 绑定，刷新后才能把进度画回原卡
+    id: s.id || null,
     scene_no: s.num || (s.id && s.id.split('-').pop()) || 1,
     title: s.title || `镜头 ${s.num}`,
     char: s.char || '',
@@ -2579,93 +2554,152 @@ function showToast(msg, type='info') {
   lifeTimer = setTimeout(close, life);
 }
 
-// 全局任务状态条：卡片的进度再汇总到顶部一条，用户不用在镜头之间找
-const GenBar = (() => {
-  const tasks = new Map();
-  let timer = null;
+// 出片进度统一口径：镜头卡里的进度条与「刷新后接回」共用同一套文案
+function videoProgress(pr = {}, q = {}) {
+  const val = Number(pr.value) || 0;
+  const max = Number(pr.max) || 0;
+  if (q.state === 'queued' && Number(q.position) > 0) {
+    const rp = q.ahead || {};
+    const rmax = Number(rp.max) || 0;
+    return {
+      pct: 3,
+      label: `排队第 ${q.position} 位` + (rmax > 0
+        ? (Number(rp.value) >= rmax
+            ? ' · 前面的任务收尾中（正在编码）'
+            : ` · 前面的任务采样 ${rp.value}/${rmax}`)
+        : ' · 前面的任务执行中'),
+    };
+  }
+  if (pr.phase === 'done' || pr.phase === 'finishing') return { pct: 100, label: '收尾中…' };
+  if (max > 0) {
+    const done = val >= max;
+    return {
+      pct: done ? 100 : Math.min(100, Math.max(3, Math.round(val / max * 100))),
+      label: done ? '采样完成 · 正在编码（约 1–3 分钟）' : `采样 ${val}/${max} 步`,
+    };
+  }
+  if (pr.phase === 'loading') return { pct: 3, label: '加载 Wan2.2 权重…' };
+  if (pr.phase === 'running') return { pct: 3, label: '运行中…' };
+  // 面板重启后还在跑的任务拿不到采样步数，只能靠队列状态说「在执行」
+  if (q.state === 'running') return { pct: 3, label: '执行中…' };
+  return { pct: 3, label: '排队中…' };
+}
 
-  function render() {
-    const bar = $('#genBar');
-    if (!bar) return;
-    const live = [...tasks.values()].filter(t => !t.done);
-    if (!live.length) {
-      bar.hidden = true;
-      if (timer) { clearInterval(timer); timer = null; }
-      return;
-    }
-    bar.hidden = false;
-    // 多条任务时优先展示真正在跑的那条，排队的那条只在没有 running 时显示
-    const t = live.find(x => x.state === 'running') || live[0];
-    const txt = $('#genBarText');
-    if (txt) txt.textContent = (live.length > 1 ? `${live.length} 个任务 · ` : '') + (t.label || '生成中…');
-    const fill = $('#genBarFill');
-    if (fill) fill.style.width = Math.max(3, Math.min(100, t.pct || 3)) + '%';
+// 进度条只长在镜头卡的图片区：刷新或切回项目后，把仍在跑的任务画回它自己的卡片，
+// 不再在顶部单开一条 —— 用户要的是「这张图跑到哪了」。
+const JobResume = (() => {
+  const following = new Set();
+  const busyShots = new Set();   // 同一镜只跟一个任务：重复提交的两个 job 不能来回抢同一条进度
+
+  function cardOf(shotId) {
+    return document.querySelector(`.shot-card[data-shot-id="${shotId}"]`);
   }
 
-  async function tick() {
-    // 只轮询「不是本页卡片在管」的任务；卡片自己的循环会 update 进来
-    const live = [...tasks.values()].filter(t => !t.done && !t.local);
-    for (const t of live.slice(0, 2)) {
-      try {
-        const d = await apiBT('/api/video/poll/' + t.jobId);
-        if (d.status === 'succeeded' || d.status === 'failed') { finish(t.jobId); continue; }
-        const q = d.queue || {}, pr = d.progress || {};
-        let pct = 3, label = '排队中…';
-        if (q.state === 'queued' && Number(q.position) > 0) {
-          const rp = q.ahead || {};
-          const rmax = Number(rp.max) || 0;
-          label = `排队第 ${q.position} 位` +
-            (rmax > 0
-              ? (Number(rp.value) >= rmax
-                  ? ' · 前面的任务收尾中（正在编码）'
-                  : ` · 前面的任务采样 ${rp.value}/${rmax}`)
-              : ' · 前面的任务执行中');
-        } else if (pr.phase === 'done' || pr.phase === 'finishing') { pct = 100; label = '收尾中…'; }
-        else if (Number(pr.max) > 0) {
-          const done = Number(pr.value) >= Number(pr.max);
-          pct = done ? 100 : Math.round(pr.value / pr.max * 100);
-          label = done ? '采样完成 · 正在编码（约 1–3 分钟）' : `采样 ${pr.value}/${pr.max} 步`;
+  function paint(card, text, pct) {
+    const preview = card.querySelector('.shot-preview');
+    if (!preview) return;
+    if (!preview.querySelector('.gen-progress')) {
+      preview.innerHTML = `<div class="gen-progress"><div class="gp-bar"><i></i></div><div class="gp-text"></div></div>`;
+    }
+    const bar = preview.querySelector('.gp-bar > i');
+    const txt = preview.querySelector('.gp-text');
+    if (bar) bar.style.width = Math.max(3, Math.min(100, pct || 3)) + '%';
+    if (txt) txt.textContent = text;
+  }
+
+  function targetOf(job) {
+    const project = getActiveProject();
+    if (!project) return null;
+    if (job.project_id && job.project_id !== project.id) return null;
+    const shot = project.shots.find(s => s.id === job.shot_id);
+    if (shot) return cardOf(shot.id) ? { shot } : null;
+    // 目标镜头在另一版（A/B）里：当前视图没有这张卡，提示切过去而不是硬画错位置
+    for (const [ver, arr] of Object.entries(project.versions || {})) {
+      if ((arr || []).some(s => s.id === job.shot_id)) return { otherVersion: ver };
+    }
+    return null;
+  }
+
+  async function follow(job, target) {
+    const { shot } = target;
+    following.add(job.job_id);
+    busyShots.add(shot.id);
+    const isLocal = (job.provider || '') === 'comfyui';
+    const started = Date.parse(job.created_at || '') || Date.now();
+    const deadline = Date.now() + (isLocal ? 1800_000 : 200_000);
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 5000));
+      let poll;
+      try { poll = await apiBT('/api/video/poll/' + job.job_id); } catch { continue; }
+      if (poll.status === 'succeeded') {
+        shot.videoReady = true;
+        shot.videoMock = false;
+        shot.videoUrl = poll.video_url || '';
+        if (poll.actual_cost > 0) shot.cost = poll.actual_cost;
+        // 画面换了，旧自检结论失效
+        if (Array.isArray(shot.checklist) && shot.checklist.length) {
+          shot.checklist = shot.checklist.map(x => ({ ...x, done: false }));
         }
-        else if (pr.phase === 'loading') label = '加载 Wan2.2 权重…';
-        else if (pr.phase === 'running') label = '运行中…';
-        update(t.jobId, { label, pct, state: q.state === 'running' ? 'running' : 'queued' });
-      } catch { /* 下次再试 */ }
+        _debounceAutosave();
+        captureLastFrame(shot);
+        showToast(`✅ 第 ${shot.num} 镜画面完成，请审片`, 'success');
+        renderStoryboard();
+        busyShots.delete(shot.id);
+        return;
+      }
+      const card = cardOf(shot.id);
+      if (poll.status === 'failed') {
+        const pv = card && card.querySelector('.shot-preview');
+        if (pv) pv.innerHTML = '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';
+        if (card) card.classList.remove('generating');
+        showToast(`❌ 第 ${shot.num} 镜生成失败：${poll.error || '未知原因'}`, 'error');
+        busyShots.delete(shot.id);
+        return;
+      }
+      const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
+      const elapsed = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      const { pct, label } = videoProgress(poll.progress || {}, poll.queue || {});
+      if (card) {
+        card.classList.add('generating');
+        paint(card, `${label} · 已用 ${elapsed}（预计 ${isLocal ? '3–10 分钟' : '90–180 秒'}）`, pct);
+      }
+    }
+    busyShots.delete(shot.id);
+  }
+
+  async function restore() {
+    // 项目异步加载：等它到位再判断任务属于哪一镜
+    for (let i = 0; i < 10 && !getActiveProject(); i++) {
+      await new Promise(r => setTimeout(r, 800));
+    }
+    if (!getActiveProject()) return;
+    let jobs = [];
+    try { jobs = (await apiBT('/api/bee/video/jobs')) || []; } catch { return; }
+    let orphan = 0;
+    const otherVer = new Set();
+    const live = jobs
+      .filter(j => j.status === 'running' || j.status === 'queued')
+      // 同一镜可能有两条（重试留下的），先跟真正在跑的那条；本地单卡串行，
+      // 提交更早的那条才是正在跑的那条，别让排队的那条抢了文案
+      .sort((a, b) => (a.status === 'running' ? 0 : 1) - (b.status === 'running' ? 0 : 1)
+        || String(a.created_at || '').localeCompare(String(b.created_at || '')))
+      .slice(0, 3);
+    for (const job of live) {
+      if (following.has(job.job_id)) continue;
+      const target = targetOf(job);
+      if (!target) { orphan++; continue; }
+      if (target.otherVersion) { otherVer.add(target.otherVersion); continue; }
+      if (busyShots.has(target.shot.id)) continue;
+      follow(job, target);
+    }
+    if (otherVer.size) {
+      showToast(`ℹ️ 有后台任务在 ${[...otherVer].join('/')} 版继续生成，切到该版可看进度`, 'info');
+    } else if (orphan) {
+      showToast(`ℹ️ 有 ${orphan} 个后台任务在看板上找不到对应镜头，切到「镜头板」可看进度`, 'info');
     }
   }
 
-  function start(jobId, meta = {}) {
-    if (!jobId) return;
-    tasks.set(jobId, {
-      jobId, label: meta.label || '生成中…', pct: 3,
-      local: !!meta.local, done: false,
-    });
-    render();
-    if (!timer) timer = setInterval(tick, 5000);
-  }
-
-  function update(jobId, patch) {
-    const t = tasks.get(jobId);
-    if (t) { Object.assign(t, patch); render(); }
-  }
-
-  function finish(jobId) {
-    const t = tasks.get(jobId);
-    if (t) t.done = true;
-    render();
-  }
-
-  // 刷新/换页后把后台还在跑的任务接回来（没有卡片循环时由 tick 自己轮询）
-  async function restore() {
-    try {
-      const jobs = await apiBT('/api/bee/video/jobs');
-      (jobs || [])
-        .filter(j => j.status === 'running' || j.status === 'queued')
-        .slice(0, 2)
-        .forEach(j => start(j.job_id, { label: '后台任务生成中…' }));
-    } catch { /* 没服务就安静 */ }
-  }
-
-  return { start, update, finish, restore };
+  return { restore };
 })();
 
 function fmtTime(s) {
@@ -3344,6 +3378,8 @@ function switchProjectVersion(ver) {
   renderTimeline();
   if (state.centerView === 'sheet' && !_sheetRendering) renderShotSheet();
   _debounceAutosave();
+  // 切版本后，若后台有任务正属于这一版，把进度接回它的镜头卡
+  setTimeout(() => JobResume.restore(), 400);
 }
 
 function copyVersionTo(target) {
@@ -3569,6 +3605,8 @@ function switchProject(id) {
   const sid = (proj.shots || []).map(s => s.styleId).find(Boolean);
   if (sid && STYLE_TEMPLATES.some(t => t.id === sid)) $('#scriptStyle').value = sid;
   updateUndoRedoUI();  // G7: 切项目时刷新撤销栈状态
+  // 切到这个项目后，把属于它的后台任务接回对应镜头卡
+  setTimeout(() => JobResume.restore(), 300);
 }
 
 function getActiveProject() {
@@ -5430,6 +5468,9 @@ async function generateVideo(shotId, cardEl) {
         image_path: stillPath,
         role_id: stillPath ? null : useRoleId,
         look_id: stillPath ? '' : (((shot.roleSlots || []).find(sl => sl && sl.role_type === 'lead') || {}).look_id || ''),
+        // 任务归属：刷新后面板靠这两个 id 把进度画回这张镜头卡
+        project_id: project.id,
+        shot_id: shot.id,
       })
     });
     if (!resp.ok) {
@@ -5441,7 +5482,6 @@ async function generateVideo(shotId, cardEl) {
     }
     const j = await resp.json();
     jobId = j.job_id;
-    GenBar.start(jobId, { label: `第 ${shot.num} 镜 · 已提交，等待开始…`, local: true });
   } catch (err) {
     showToast('❌ 发起失败: ' + err.message, 'error');
     genCard.classList.remove('generating');
@@ -5462,47 +5502,23 @@ async function generateVideo(shotId, cardEl) {
       } else if (poll.status === 'failed') {
         showToast('❌ 生成失败: ' + (poll.error || '未知原因'), 'error');
         preview.innerHTML = '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';
-        GenBar.finish(jobId);
         genCard.classList.remove('generating');
         return false;
       }
       // 真实进度：ComfyUI /ws 的 progress 事件（value/max 为采样步数）
-      const pr = poll.progress || {};
       const gpBar = preview.querySelector('.gp-bar > i');
       const gpText = preview.querySelector('.gp-text');
       if (gpBar && gpText) {
         const sec = Math.floor((Date.now() - genT0) / 1000);
         const elapsed = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-        const val = Number(pr.value) || 0;
-        const max = Number(pr.max) || 0;
-        let pct = 0, label = '排队中…';
-        const q = poll.queue || {};
-        if (q.state === 'queued' && Number(q.position) > 0) {
-          // 单卡串行：排在别人后面时，把「第几位 + 前面那单跑到哪」说清楚
-          const rp = q.ahead || {};
-          const rmax = Number(rp.max) || 0;
-          pct = 3;
-          label = `排队第 ${q.position} 位 · 前面的任务` +
-            (rmax > 0
-              ? (Number(rp.value) >= rmax ? '收尾中（正在编码）' : `采样 ${Number(rp.value) || 0}/${rmax} 步`)
-              : (rp.phase === 'loading' ? '正在加载权重' : '执行中'));
-        } else if (pr.phase === 'done' || pr.phase === 'finishing') {
-          pct = 100; label = '收尾中…';
-        } else if (max > 0) {
-          const done = val >= max;
-          pct = done ? 100 : Math.min(100, Math.max(3, Math.round(val / max * 100)));
-          label = done ? '采样完成 · 正在编码（约 1–3 分钟）' : `采样 ${val}/${max} 步`;
-        } else if (pr.phase === 'loading') { label = '加载 Wan2.2 权重…'; pct = 3; }
-        else if (pr.phase === 'running') { label = '运行中…'; pct = 3; }
+        const { pct, label } = videoProgress(poll.progress || {}, poll.queue || {});
         gpBar.style.width = pct + '%';
         gpText.textContent = `${label} · 已用 ${elapsed}（预计 ${isLocal ? '3–10 分钟' : '90–180 秒'}）`;
-        GenBar.update(jobId, { label: `第 ${shot.num} 镜 · ${label} · 已用 ${elapsed}`, pct });
       }
     } catch { /* 网络抖动就多等一次 */ }
   }
 
   if (lastVideoUrl) {
-    GenBar.finish(jobId);
     shot.videoReady = true;
     shot.videoMock = false;
     shot.videoUrl = lastVideoUrl;
@@ -5518,7 +5534,6 @@ async function generateVideo(shotId, cardEl) {
   } else {
     showToast(`⏱️ 生成超时（>${isLocal ? '30 分钟' : '200s'}），可稍后重试`, 'warn');
     preview.innerHTML = '<div class="gen-fail">生成超时，点镜头卡的 🎬 重试</div>';
-    GenBar.finish(jobId);
     genCard.classList.remove('generating');
     return false;
   }
@@ -8114,8 +8129,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#howToClose')?.addEventListener('click', close);
   modal?.addEventListener('click', (e) => { if (e.target === modal) close(); });
   if (!localStorage.getItem('bee-howto-seen')) setTimeout(() => modal?.classList.add('open'), 900);
-  // 刷新后把还在跑的后台任务接回顶部状态条
-  setTimeout(() => GenBar.restore(), 1600);
+  // 刷新后把还在跑的后台任务接回它自己的镜头卡（进度条在图片里）
+  setTimeout(() => JobResume.restore(), 1600);
 });
 </script>
 
@@ -8193,11 +8208,12 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         <div>
           <b>3　生成画面 → 导出成片</b>
-          <span>点「② 生成画面」。本地单卡一次只跑一个镜头，顶部状态条会写「排队第几 / 采样几/20」；
+          <span>点「② 生成画面」。进度条就长在这张卡的图片区：本地单卡一次只跑一个镜头，
+          排队时写「排队第几 / 前面的任务采样几/20」，开始后写「采样几/20」；
           全部镜头完成后点「⬇️ 导出成片」。</span>
         </div>
       </div>
-      <div class="ck-empty" style="margin-top:10px">卡住时先看顶部状态条：排队 = 前面还有镜头在跑；采样 12/20 = 正在出画面；收尾中 = 正在编码。</div>
+      <div class="ck-empty" style="margin-top:10px">卡住时看这张卡的图片区：排队 = 前面还有镜头在跑；采样 12/20 = 正在出画面；收尾中 / 正在编码 = 采样完了在压片。刷新页面后进度会自动接回同一张卡。</div>
     </div>
     <div class="modal-foot howto-foot">
       <label><input type="checkbox" id="howToNoMore" checked /> 下次不再自动弹出</label>

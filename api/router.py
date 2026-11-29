@@ -120,6 +120,13 @@ def _db_init() -> None:
             conn.execute("ALTER TABLE video_jobs ADD COLUMN staged_image TEXT DEFAULT ''")
         except sqlite3.OperationalError:
             pass  # 已经有了
+        # 迁移：任务属于哪个项目的哪个镜头。面板一刷新，前端就只剩 job_id，
+        # 没有这层绑定就无法把「还在跑的任务」画回它自己的镜头卡里。
+        for _col in ("project_id", "shot_id"):
+            try:
+                conn.execute(f"ALTER TABLE video_jobs ADD COLUMN {_col} TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass  # 已经有了
         conn.commit()
     _db_ready = True
 
@@ -130,11 +137,13 @@ def _video_job_write(job: dict) -> None:
     job = dict(job)
     job.setdefault("created_at", datetime.datetime.now().isoformat())
     job.setdefault("staged_image", "")
+    job.setdefault("project_id", "")
+    job.setdefault("shot_id", "")
     job["updated_at"] = datetime.datetime.now().isoformat()
     with _db_lock, contextlib.closing(sqlite3.connect(_DB_PATH)) as conn:
         conn.execute("""
-            INSERT INTO video_jobs(job_id,provider,provider_label,status,video_url,actual_cost,error,prompt,resolution,duration,created_at,updated_at,poll_count,staged_image)
-            VALUES(:job_id,:provider,:provider_label,:status,:video_url,:actual_cost,:error,:prompt,:resolution,:duration,:created_at,:updated_at,:poll_count,:staged_image)
+            INSERT INTO video_jobs(job_id,provider,provider_label,status,video_url,actual_cost,error,prompt,resolution,duration,created_at,updated_at,poll_count,staged_image,project_id,shot_id)
+            VALUES(:job_id,:provider,:provider_label,:status,:video_url,:actual_cost,:error,:prompt,:resolution,:duration,:created_at,:updated_at,:poll_count,:staged_image,:project_id,:shot_id)
             ON CONFLICT(job_id) DO UPDATE SET
               status=excluded.status, video_url=excluded.video_url,
               actual_cost=excluded.actual_cost, error=excluded.error,
@@ -273,30 +282,43 @@ def _require_ref_consent(role: dict) -> None:
 
 def _poll_video_job(prov, job_id: str, result, budget: float) -> None:
     """后台轮询直到终态或超时。抽成独立函数是为了面板重启后能重新挂载。"""
-    deadline = time.time() + budget
-    while time.time() < deadline:
-        time.sleep(5)
-        try:
-            r = prov.poll(result, job_id)
-            j = _video_job_read(job_id)
-            if not j:
-                return  # DB 里没了，不轮了
-            j["status"] = r.status
-            j["video_url"] = r.video_url
-            j["actual_cost"] = r.actual_cost
-            j["error"] = r.error
-            j["poll_count"] = int(j.get("poll_count") or 0) + 1
-            _video_job_write(j)
-            if r.status in ("succeeded", "failed"):
-                return
-        except Exception as e:
-            j = _video_job_read(job_id)
-            if j:
-                j["error"] = _clip_reason(e)
+    while True:
+        deadline = time.time() + budget
+        while time.time() < deadline:
+            time.sleep(5)
+            try:
+                r = prov.poll(result, job_id)
+                j = _video_job_read(job_id)
+                if not j:
+                    return  # DB 里没了，不轮了
+                j["status"] = r.status
+                j["video_url"] = r.video_url
+                j["actual_cost"] = r.actual_cost
+                j["error"] = r.error
+                j["poll_count"] = int(j.get("poll_count") or 0) + 1
                 _video_job_write(j)
-    # 超时
-    j = _video_job_read(job_id)
-    if j and j["status"] not in ("succeeded", "failed"):
+                if r.status in ("succeeded", "failed"):
+                    return
+            except Exception as e:
+                j = _video_job_read(job_id)
+                if j:
+                    j["error"] = _clip_reason(e)
+                    _video_job_write(j)
+        # 超时判定：本地 ComfyUI 可能还在压片（8GB 显存下 1280×704×121 帧实测能跑 1 小时），
+        # 队列里还在就续一轮预算继续等 —— 把「还在跑」写成 failed，界面会判死，结果也回填不进来。
+        j = _video_job_read(job_id)
+        if not j:
+            return
+        if j.get("status") in ("succeeded", "failed"):
+            return
+        if str(j.get("provider") or "") == "comfyui":
+            try:
+                from api.providers.comfyui import queue_state
+                if (queue_state(job_id) or {}).get("state") in ("running", "queued"):
+                    continue
+            except Exception:
+                pass
+        # 真超时
         j["status"] = "failed"
         j["error"] = f"轮询超时（{int(budget)}s）"
         _video_job_write(j)
@@ -313,6 +335,7 @@ def _poll_video_job(prov, job_id: str, result, budget: float) -> None:
             prov.release_if_idle()
         except Exception:
             pass
+        return
 
 
 def resume_pending_video_jobs() -> None:
@@ -1679,6 +1702,9 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
         role_id = str(body.get("role_id") or "").strip()
         image_path = str(body.get("image_path") or "").strip()
         engine = str(body.get("engine") or "").strip().lower()
+        # 任务归属：刷新后面板靠它把正在跑的任务画回对应的镜头卡
+        project_id = str(body.get("project_id") or "").strip()
+        shot_id = str(body.get("shot_id") or "").strip()
         from api.providers import GenRequest, ProviderError
         # 本地免费通道的硬上限：Wan2.2 5B 121 帧 @24fps ≈ 5.04 秒，SVD 25 帧，
         # 请求更长只会被静默截断（用户以为要了 20 秒，拿到的还是 5 秒），
@@ -1823,6 +1849,8 @@ def handle_post(h: BaseHTTPRequestHandler, path: str, body_bytes: bytes = b"", c
             "resolution": resolution,
             "duration": duration,
             "staged_image": getattr(result, "_bee_staged_image", ""),
+            "project_id": project_id,
+            "shot_id": shot_id,
         }
         _video_job_write(initial_job)
         # 后台线程：阻塞轮询。本地 ComfyUI 单卡跑 5 秒片子要几分钟，给 30 分钟；

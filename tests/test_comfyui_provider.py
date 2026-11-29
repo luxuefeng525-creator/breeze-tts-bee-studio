@@ -144,6 +144,81 @@ def test_resume_pending_restarts_poll_after_restart(tmp_path, monkeypatch):
     assert R._video_job_read("zombie-1")["status"] == "succeeded"
 
 
+def test_video_job_keeps_shot_binding(tmp_path, monkeypatch):
+    """任务要记住自己属于哪个项目的哪一镜。
+
+    2026-11-29：进度条从顶栏移回镜头卡后，刷新页面只能靠 job.project_id/shot_id
+    判断画回哪张卡；轮询线程整行写回时也不能把归属冲成空。
+    """
+    import api.router as R
+
+    monkeypatch.setattr(R, "_DB_PATH", tmp_path / "tasks.db")
+    monkeypatch.setattr(R, "_db_ready", False)
+
+    R._video_job_write({
+        "job_id": "bind-1", "provider": "comfyui", "provider_label": "本地",
+        "status": "running", "video_url": "", "actual_cost": 0.0, "error": "",
+        "prompt": "x", "resolution": "480p", "duration": 5.0, "poll_count": 0,
+        "project_id": "p1", "shot_id": "s1",
+    })
+    job = R._video_job_read("bind-1")
+    assert job["project_id"] == "p1" and job["shot_id"] == "s1"
+
+    # 轮询路径会整行写回；空值不能覆盖已有归属
+    R._video_job_write({**job, "status": "succeeded", "project_id": "", "shot_id": ""})
+    job2 = R._video_job_read("bind-1")
+    assert job2["status"] == "succeeded"
+    assert job2["project_id"] == "p1" and job2["shot_id"] == "s1"
+
+
+def test_poll_timeout_extends_while_still_in_comfy_queue(tmp_path, monkeypatch):
+    """预算到期时只要队列里还在，就不能判 failed。
+
+    2026-11-29 实测：1280×704×121 帧在 8GB 显存上跑了 50+ 分钟，面板 30 分钟
+    预算一到就写 failed，但 ComfyUI 其实还在压片 —— 界面判死、结果也回填不进来。
+    """
+    import api.router as R
+    import api.providers.comfyui as C
+
+    monkeypatch.setattr(R, "_DB_PATH", tmp_path / "tasks.db")
+    monkeypatch.setattr(R, "_db_ready", False)
+
+    clock = {"t": 0.0}
+    monkeypatch.setattr(R.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(R.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+
+    checks = {"n": 0}
+
+    def fake_queue(_jid):
+        checks["n"] += 1
+        return {"state": "running"} if checks["n"] < 3 else {}
+
+    monkeypatch.setattr(C, "queue_state", fake_queue)
+
+    class FakeProv:
+        def poll(self, result, job_id):
+            return GenResult(job_id=job_id, status="running")
+
+        def drop_staged(self, _name):
+            pass
+
+        def release_if_idle(self):
+            pass
+
+    R._video_job_write({
+        "job_id": "slow-1", "provider": "comfyui", "provider_label": "本地",
+        "status": "running", "video_url": "", "actual_cost": 0.0, "error": "",
+        "prompt": "x", "resolution": "720p", "duration": 5.0, "poll_count": 0,
+    })
+    R._poll_video_job(FakeProv(), "slow-1", GenResult(job_id="slow-1"), 10)
+
+    job = R._video_job_read("slow-1")
+    # 前两轮预算到期时队列里还有它 → 续跑；第三轮队列空了才真判超时
+    assert checks["n"] >= 3, checks
+    assert job["status"] == "failed"
+    assert job["error"].startswith("轮询超时")
+
+
 def test_generate_rejects_remote_image_url(monkeypatch):
     """本地只吃 file: 路径；外链不下载、不静默忽略，明确报错。"""
     from api.providers import GenRequest, ProviderError
