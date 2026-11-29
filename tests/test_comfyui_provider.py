@@ -338,3 +338,20 @@ def test_vram_gate_matches_measured_reality(monkeypatch):
         assert "显存不足" in str(e)
     else:
         raise AssertionError("只剩 100MB 应当拦住")
+
+def test_unified_negative_overrides_builtin_in_local_workflows():
+    """统一负面词要真的写进本地工作流，而不是继续用内置常量。"""
+    from api.providers.comfyui import _NEGATIVE
+
+    p = _provider()
+    req = GenRequest(prompt="午夜便利店", negative="写实真人, 王冠, 文字")
+
+    wf = p._build_workflow(req)
+    assert wf["5"]["inputs"]["text"] == "写实真人, 王冠, 文字"
+
+    wf22 = p._build_workflow_22(req, "ref.png")
+    assert wf22["5"]["inputs"]["text"] == "写实真人, 王冠, 文字"
+
+    # 不传负面词时退回内置，不能变成空串
+    wf_default = p._build_workflow(GenRequest(prompt="x"))
+    assert wf_default["5"]["inputs"]["text"] == _NEGATIVE
