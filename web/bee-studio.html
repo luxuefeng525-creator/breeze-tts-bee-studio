@@ -460,7 +460,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   flex: 1; overflow-y: auto;
   padding: var(--space-5);
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: var(--gap);
   align-content: start;
   min-height: 0;
@@ -660,8 +660,8 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-3);
-  display:flex; flex-direction:column; gap: var(--space-2);
+  padding: 10px;
+  display:flex; flex-direction:column; gap: 6px;
   transition: border-color var(--transition), box-shadow var(--transition), transform var(--transition);
   cursor: default;
   user-select: none;
@@ -689,7 +689,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 .shot-char .char-dot { width: var(--space-2); height: 8px; border-radius: 50%; background: var(--primary); }
 
 /* G4-P1: prompt 显示 + inline 编辑 —— 内边距放父层，line-clamp 元素不能有 padding，否则 overflow 会从 padding 区露出第 3 行 */
-.shot-prompt { margin: 8px 0; padding: 8px; background: var(--panel-2, #2a2a2a); border-radius: 4px; cursor: text; transition: background .15s; }
+.shot-prompt { margin: 4px 0; padding: 8px; background: var(--panel-2, #2a2a2a); border-radius: 4px; cursor: text; transition: background .15s; }
 .shot-prompt:hover { background: var(--panel-3, #333); }
 .shot-prompt .sp-text { font-size: var(--font-xs); color: var(--text-muted); line-height: 1.5; cursor: text; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; transition: color .15s; }
 .shot-prompt .sp-text:hover { color: var(--text); }
@@ -698,7 +698,8 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 
 .shot-preview {
   position: relative;
-  aspect-ratio: 16/9;
+  /* 一屏多卡：预览限高压成宽幅，视频用 object-fit:cover 裁切（2026-11-30 一屏三张） */
+  height: 96px;
   background: linear-gradient(135deg, var(--panel-2), rgba(var(--accent-rgb), .10));
   border-radius: var(--radius);
   border: 1.5px dashed rgba(var(--accent-rgb), .35);
@@ -717,7 +718,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 /* 出片进度：直接长在镜头预览里（真实步数 / 阶段 + 已用时间） */
 .gen-progress {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; width: 100%; height: 100%; padding: var(--space-3);
+  gap: 4px; width: 100%; height: 100%; padding: 4px 8px;
   cursor: default;
 }
 .gen-progress .gp-bar {
@@ -731,7 +732,7 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   transition: width .6s ease;
 }
 .gen-progress .gp-text {
-  font-size: var(--font-sm); color: var(--text); font-weight: 500;
+  font-size: var(--font-xs); color: var(--text); font-weight: 500;
   text-align: center; max-width: 92%;
   font-variant-numeric: tabular-nums; line-height: 1.5;
 }

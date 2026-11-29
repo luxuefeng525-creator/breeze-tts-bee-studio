@@ -420,3 +420,20 @@ def test_shot_card_puts_preview_before_prompt() -> None:
     assert "点击编辑提示词" in SRC
 
 
+def test_shot_wall_shows_three_cards_per_screen() -> None:
+    """一屏三张：1440 宽下镜头墙三列，预览限高压矮。
+
+    2026-11-30 用户要求「一屏三张，压预览高度」。实测 280px 列宽时 1440
+    只有两列、单卡 550px，一屏放不下三张；列宽下限降到 240px 得三列，
+    预览 96px + 卡片间距收窄后三张完整可见（墙 544px 高）。
+    """
+    wall = SRC[SRC.index(".storyboard-wall {"):]
+    wall = wall[:wall.index("}")]
+    assert "minmax(240px, 1fr)" in wall
+    preview = SRC[SRC.index(".shot-preview {"):]
+    preview = preview[:preview.index("}")]
+    assert "height: 96px" in preview
+    assert "aspect-ratio" not in preview
+
+
+

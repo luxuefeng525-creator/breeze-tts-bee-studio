@@ -66,6 +66,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 镜头卡重新生成保护：生成中按钮禁用 + 预览区「停止生成」（ComfyUI 删队列/interrupt，轮询退出）（见 02-test §34）
 - [x] 真实 ComfyUI 中断验证：interrupt 生效 + 修复「已取消」被 execution_error 覆盖 + 中断后仍能出片（见 02-test §35）
 - [x] 镜头卡建议 1：预览区上移到 prompt 之前，prompt 默认折两行、点击展开编辑（见 02-test §36）
+- [x] 镜头墙一屏三张：列宽下限降到 240px（1440 三列）+ 预览压到 96px + 进度层同步压矮（见 02-test §37）
 
 ## 2. 阻塞
 

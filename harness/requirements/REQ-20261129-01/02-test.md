@@ -970,3 +970,28 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 截图 | 真实浏览器 | `visual/understandable-ui/shot-card-preview-first.png` |
 | 契约 | `pytest tests/test_shot_sheet_contract.py -q` | 31 passed（新增「preview 在 prompt 之前」） |
 | 全量回归 | `pytest -q` | 729 passed / 32 deselected（466.09s） |
+
+## 37. 镜头墙一屏三张 + 预览压高（2026-11-30）
+
+用户原话：「先做一屏三张，压预览高度」。
+
+先说实测结论：只压预览高度做不到。1440×900 下原列宽下限 280px 只能排 2 列（各 404px），
+墙可视高 544px，首行卡片 550px 就超出一屏；把预览从 227px（16:9）压到 132px 后卡片仍 550px，
+第二行不可能进屏。要让三张完整同屏，必须同时改成三列。
+
+1. 列宽下限 280px → 240px：1440 下得到 3 列（各 265px）；1280 仍是 2 列、375 仍是 1 列。
+2. 预览高度 16:9 → 固定 96px，视频沿用 `object-fit: cover` 裁切；空态图标与两行说明仍在框内（92/94px）。
+3. 卡片内边距 12→10px、间距 8→6px，prompt 外边距 8→4px；三张卡 518px，行底 766px < 墙底 772px。
+4. 进度层跟着压矮：gap 10→4px、padding 12→4/8px、进度文字 font-sm→font-xs；
+   实测「排队中 · 前面还有 2 个任务」两行时「停止生成」仍在框内（距底 7px，溢出 0）。
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 三列 | `agent-browser eval`（1440×900） | `grid-template-columns: 265.3px ×3` |
+| 三张完整可见 | 同上，卡片/墙 rect 对比 | 首行 3 张 bottom=766 < 墙 bottom=772，`fullyVisible=3` |
+| 预览高度 | 同上 | 96px；空态内容 92px < 容器 94px |
+| 进度+停止 | 注入三种进度文案后测量 | 溢出 0；按钮距底 7~19px |
+| 其他视口 | 1280 / 375 | 2 列（324px）/ 1 列（335px），无横向溢出 |
+| 截图 | 真实浏览器 | `visual/understandable-ui/shot-wall-three-per-screen.png` |
+| 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_ui_contract.py -q` | 36 passed（新增「一屏三张」断言） |
+| 全量回归 | `pytest -q` | 730 passed / 32 deselected（516.90s） |
