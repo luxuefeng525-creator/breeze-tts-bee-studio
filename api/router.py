@@ -465,14 +465,27 @@ def _shots_count(raw) -> int:
     return len(data) if isinstance(data, list) else 0
 
 
-def _captions_text(shots: list, fmt: str = "srt") -> str:
-    """把逐镜屏幕大字转成 SRT / VTT。时间取 start_sec/end_sec，缺省按 duration 累加。"""
+def _captions_text(shots: list, fmt: str = "srt", version: str = "") -> str:
+    """把逐镜屏幕大字转成 SRT / VTT。时间取 start_sec/end_sec，缺省按 duration 累加。
+
+    version 传 A/B 时只导出该版：A/B 两版镜头存在同一份 shots_json 里，
+    不过滤会让同一时间码叠出两句字幕。空值保持旧行为（全量）。
+    """
     def srt_time(sec: float) -> str:
         ms = int(round(max(0.0, sec) * 1000))
         hh, ms = divmod(ms, 3600000)
         mm, ms = divmod(ms, 60000)
         ss, ms = divmod(ms, 1000)
         return f"{hh:02d}:{mm:02d}:{ss:02d},{ms:03d}"
+
+    ver = (version or "").strip().upper()
+    if ver in ("A", "B"):
+        def _ver_of(sh: dict) -> str:
+            return str(sh.get("version") or "A").upper()
+        if ver == "B":
+            shots = [sh for sh in shots if _ver_of(sh) == "B"]
+        else:
+            shots = [sh for sh in shots if _ver_of(sh) != "B"]
 
     lines, t = [], 0.0
     for sh in shots:
@@ -1256,7 +1269,9 @@ def handle_get(h: BaseHTTPRequestHandler, path: str) -> bool:
             _h_json(h, {"error": "script not found"}, 404)
             return True
         fmt = (qs.get("fmt", ["srt"])[0] or "srt").lower()
-        text = _captions_text(sc.get("shots") or [], fmt)
+        # A/B 两版同表：按当前版过滤，避免同时间码叠两句（AC-04）
+        ver = (qs.get("version", [""])[0] or "").strip().upper()
+        text = _captions_text(sc.get("shots") or [], fmt, version=ver)
         data = text.encode("utf-8")
         h.send_response(200)
         h.send_header("Content-Type", "text/plain; charset=utf-8")

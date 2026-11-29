@@ -1,6 +1,6 @@
 ---
 req_id: REQ-20261129-01
-stage: test
+stage: review
 status: active
 owner: 峰哥
 updated: 2026-11-29
@@ -48,6 +48,9 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] G-06/G-08/G-10（2026-11-29）：运镜/动态强度标「仅记录」、心色标「人工检查提示」、fidelity 记录 high 并标「本地不支持」
 - [x] 收口-全量回归：`pytest -q` → 703 passed / 32 deselected（145.39s）
 - [x] 收口-G2 材料：AC-01~09 均有结论与证据；覆盖值 A版18秒/B版25秒均有证据
+- [x] G2 门禁：峰哥 2026-11-29 16:55 确认，同意进入 G3 审查
+- [x] G3 审查（独立只读子代理）：10 项（致命 6 / 建议 4），已写入 03-review.md
+- [x] G3 审查修复：RV-01~RV-10 全部修复，新增 5 条回归契约（见 02-test §22）
 
 ## 2. 阻塞
 
@@ -65,6 +68,9 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | P2 UI 门禁 | `ui-gate.mjs --css web/bee-studio.html --shots visual/p2-shots` | 截图证据/字阶 PASS；对比度 FAIL 16 处为既有样式，非 P2 新增 | 02-test §18.3 |
 | G-06/G-08/G-10 | 平台预设参数表 + 清单表心色说明，真实浏览器验证 | PASS（运镜/动态强度「仅记录」、fidelity「本地不支持」、心色「仅提示」） | `visual/g06-g10-platform-params-1440x900.png`、`visual/g08-emotion-hint-1440x900.png` |
 | 收口全量回归 | `pytest -q` | PASS（703 passed / 32 deselected / 145.39s） | 02-test §21 |
+| G3 修复回归 | `pytest -q`（修复后） | PASS（708 passed / 32 deselected） | 02-test §22 |
+| G3 修复契约 | `pytest` 4 个契约文件 | PASS（34 passed） | 02-test §22 |
+| G3 内联 JS 语法 | `node vm.Script` 检查 `web/bee-studio.html` | PASS（退出码 0） | 02-test §22 |
 
 ## 4. 门禁记录
 
@@ -73,8 +79,8 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 
 ```text
 G1: PASS | 确认人: 峰哥 | 时间: 2026-11-29 00:40 | 确认原文: "按这个文档需要功能来做前端界面的功能需求。你自己也要学会自己去对标功能需求。全网。"
-G2: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
-G3: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
+G2: PASS | 确认人: 峰哥 | 时间: 2026-11-29 16:55 | 确认原文: "G2 确认：703 项全过，AC-01~09 均有证据，覆盖值 A 版 18 秒/B 版 25 秒已验证，同意进入 G3 审查。"
+G3: PASS | 确认人: 峰哥 | 时间: 2026-11-29 17:35 | 确认原文: "确认 G3 通过，提交并推送"（门禁决策卡所选项）
 G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 ```
 
@@ -83,6 +89,8 @@ G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 | 门禁 | 结论 | 触发动作 | 证据路径 |
 |---|---|---|---|
 | G1 | PASS | init + 人工确认 | 00-requirement.md §6 |
+| G2 | PASS | 全量 703 passed + AC-01~09 证据 + 覆盖值验证，峰哥确认 | 02-test.md §21 |
+| G3 | PASS | 审查 10 项全部修复 + 全量 708 passed + 回归契约 34 passed，峰哥确认 | 03-review.md §5、02-test.md §22 |
 
 ## 5. 未验证项
 
@@ -92,10 +100,9 @@ G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 
 ## 6. 下一步
 
-1. P2 角色库已完成（搜索 / 批量删除 / 新建），真实浏览器验收通过
-2. G-06/G-08/G-10 已完成「仅记录 / 不支持」标注，不伪造本地能力
-3. 等峰哥提供真实 `角色三视图-正规版.png`，用「📤 上传定妆图」覆盖 `r_dd60194e` 草稿并重验锁脸观感
-4. 收口前跑全量 pytest + G2/G3/G4
+1. G3 审查修复已完成（RV-01~RV-10），等峰哥 G3 确认原文后提交并推送
+2. 等峰哥提供真实 `角色三视图-正规版.png`，用「📤 上传定妆图」覆盖 `r_dd60194e` 草稿并重验锁脸观感
+3. 过 G4 发布门禁
 
 ## 7. 交接摘要（可选）
 
@@ -118,3 +125,5 @@ G4: 未开始 | 确认人: — | 时间: — | 确认原文: "<TBD>"
 | 1 | `node vm.Script` 检查 `web/bee-studio.html` 内联脚本 | 0 | 本轮命令 |
 | 2 | `pytest tests/test_role_library_contract.py tests/test_shot_sheet_contract.py tests/test_role_ref_upload.py tests/test_ui_contract.py -q` | 0 | 34 passed |
 | 3 | 浏览器实测：搜索 / 新建 / 批量删除 | 0 | `visual/p2-role-search-1440x900.png`、`visual/p2-role-batch-1440x900.png` |
+| 4 | `pytest tests/test_shot_sheet_contract.py tests/test_role_library_contract.py tests/test_script_list_perf.py tests/test_ui_contract.py -q`（G3 修复后） | 0 | 34 passed |
+| 5 | `node vm.Script` 检查 `web/bee-studio.html`（G3 修复后） | 0 | 内联脚本可解析 |

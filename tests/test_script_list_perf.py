@@ -43,6 +43,24 @@ def test_caption_export_builder_exists() -> None:
     assert vtt.startswith("WEBVTT")
 
 
+def test_caption_export_filters_by_version() -> None:
+    """RV-02：A/B 两版同表时字幕只导当前版，不能在同一时间码叠两句。"""
+    from api.router import _captions_text
+
+    shots = [{"version": "A", "duration_sec": 5, "caption": "A 句"},
+             {"version": "B", "duration_sec": 5, "caption": "B 句"}]
+    a = _captions_text(shots, "srt", version="A")
+    b = _captions_text(shots, "srt", version="B")
+    assert "A 句" in a and "B 句" not in a
+    assert "B 句" in b and "A 句" not in b
+    # 不传 version 保持旧行为（全量）
+    assert "A 句" in _captions_text(shots, "srt")
+    # 没写 version 的存量镜头按 A 版处理
+    legacy = [{"duration_sec": 5, "caption": "旧句"}]
+    assert "旧句" in _captions_text(legacy, "srt", version="A")
+    assert "旧句" not in _captions_text(legacy, "srt", version="B")
+
+
 def test_caption_export_skips_hidden_shots() -> None:
     """R-05：隐藏（不入片）的镜头不能出现在字幕里，也不能占时间。"""
     from api.router import _captions_text

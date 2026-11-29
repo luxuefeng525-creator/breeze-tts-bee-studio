@@ -469,6 +469,12 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 .shot-sheet .ss-dur { width: 58px; }
 .shot-sheet .ss-prompt { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shot-sheet .ss-cap { max-width: 10em; }
+/* G-08/R-01：心色只作人工检查提示，给一个可录入的下拉，不再永远显示默认「中性」 */
+.shot-sheet .ss-ec {
+  width: 72px; padding: 2px 4px; font-size: var(--font-xs);
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--text);
+}
 .shot-sheet .ss-muted { color: var(--text-muted); }
 .shot-sheet .ss-warn { color: var(--danger); cursor: help; font-weight: 700; }
 /* REQ-20261129-02 切片 6：场次看板 */
@@ -2567,6 +2573,9 @@ function trimToTarget(project, target) {
   return { ok: true, removed: hideIds.length, total };
 }
 
+// R-01/G-08：心色档位（只作人工检查提示，不参与生成或导出调色）
+const EMOTION_COLORS = ['中性', '暖', '冷', '压抑', '明快'];
+
 function renderShotSheet() {
   const sheet = $('#shotSheet');
   if (!sheet) return;
@@ -2601,7 +2610,9 @@ function renderShotSheet() {
       <td title="${escapeHtml(voiceLabel)}">${escapeHtml(voiceLabel.slice(0, 14)) || dash}</td>
       <td>${escapeHtml(shot.emotion || '') || dash}</td>
       <td class="ss-cap">${escapeHtml(shot.caption || '') || dash}</td>
-      <td>${escapeHtml(shot.emotion_color || '中性')}</td>
+      <td><select class="ss-ec" data-action="ecolor" title="仅作人工检查提示，不参与生成或导出调色">${
+        EMOTION_COLORS.map(c => `<option value="${c}"${c === (shot.emotion_color || '中性') ? ' selected' : ''}>${c}</option>`).join('')
+      }</select></td>
       <td>${ffMap[ff] || escapeHtml(ff)}</td>
       <td>${ck.length ? done + '/' + ck.length : dash}</td>
       <td>${warns.length ? `<span class="ss-warn" title="${escapeHtml(warns.join('；'))}">⚠</span>` : dash}</td>
@@ -2629,7 +2640,7 @@ function renderShotSheet() {
       <colgroup>
         <col style="width:36px" /><col style="width:44px" /><col style="width:96px" /><col style="width:64px" /><col style="width:250px" />
         <col style="width:132px" /><col style="width:60px" /><col style="width:110px" />
-        <col style="width:56px" /><col style="width:60px" /><col style="width:52px" /><col style="width:56px" /><col style="width:44px" />
+        <col style="width:56px" /><col style="width:78px" /><col style="width:60px" /><col style="width:52px" /><col style="width:56px" /><col style="width:44px" />
       </colgroup>
       <thead><tr><th>#</th><th>入片</th><th>起-止</th><th>时长</th><th>画面描述</th><th>配音</th><th>语气</th><th>画面大字</th><th title="仅作人工检查提示，不参与生成或导出调色">心色</th><th>首帧</th><th>自检</th><th>连续性</th><th>画面</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -2647,7 +2658,7 @@ function renderShotSheet() {
 
   sheet.querySelectorAll('tbody tr').forEach(tr => {
     tr.addEventListener('click', (e) => {
-      if (e.target.closest('input')) return;
+      if (e.target.closest('input, select')) return;
       state.activeShotId = tr.dataset.shotId;
       _sheetRendering = true;
       try { renderStoryboard(); } finally { _sheetRendering = false; }
@@ -2691,6 +2702,17 @@ function renderShotSheet() {
       commitUndo(() => { shot.hidden = hide; }, hide ? '隐藏镜头' : '恢复镜头');
       refreshTiming();
       showToast(hide ? `已隐藏第 ${shot.num} 镜，后续镜头自动前移` : `已恢复第 ${shot.num} 镜`, 'info');
+    });
+  });
+
+  // R-01：心色下拉（人工检查提示，改了要落库）
+  sheet.querySelectorAll('select[data-action="ecolor"]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const tr = sel.closest('tr');
+      const shot = (project.shots || []).find(s => s.id === tr.dataset.shotId);
+      if (!shot) return;
+      commitUndo(() => { shot.emotion_color = sel.value; }, '修改心色');
+      _debounceAutosave();
     });
   });
 
@@ -2929,6 +2951,19 @@ function uploadRoleReference(roleId, bindShot) {
 const PLATFORM_FIXED = { ratio: '16:9', fps: 30, bgm: false, audio: '仅环境音', motion: '极缓推进', dynamic: '低', fidelity: 'high', speed: 1, ambient: true };
 function _platKey(pid) { return 'bee-plat-' + pid; }
 
+/** 手改分辨率后，平台预设不再代表整个项目：打标记，芯片不装作还是原规格。 */
+function _markPlatformResManual(p) {
+  if (!p || !p.id) return;
+  try {
+    const key = _platKey(p.id);
+    const cfg = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!cfg || cfg.res_manual) return;
+    cfg.res_manual = true;
+    localStorage.setItem(key, JSON.stringify(cfg));
+    renderVersionBar();
+  } catch { /* 存量脏数据不阻断交互 */ }
+}
+
 // -------------------------- 角色锁定句 / 统一负面词（人物一致性） --------------------------
 // 按项目各存一份：六镜共用同一段角色描述，避免逐镜复制粘贴改乱（文档 V2 的核心机制）
 function _lockKey(pid) { return 'bee-lock-' + pid; }
@@ -3051,7 +3086,15 @@ function renderVersionBar() {
         const cfg = JSON.parse(raw);
         chip.hidden = false;
         const sp = Number(cfg.speed);
-        chip.textContent = `${PLATFORM_FIXED.ratio} · ${cfg.res || '1080p'} · ${PLATFORM_FIXED.fps}fps · 无BGM`
+        // 本地档物理上限不是 1080p：芯片要写实际出片画幅，不能照抄预设
+        const presetRes = cfg.res || '1080p';
+        const resList = [...new Set((p.shots || []).filter(s => !s.hidden)
+          .map(s => normRes(s.provider || 'comfyui', s.res || presetRes)))];
+        const effRes = resList.length ? resList.join('/') : presetRes;
+        const downgraded = resList.length > 0 && !resList.includes(presetRes);
+        chip.textContent = `${PLATFORM_FIXED.ratio} · ${effRes}${downgraded ? '（本地降级）' : ''}`
+          + (cfg.res_manual ? ' · 分辨率已手改' : '')
+          + ` · ${PLATFORM_FIXED.fps}fps · 无BGM`
           + (Number.isFinite(sp) && Math.abs(sp - 1) > 0.01 ? ` · 语速 ${sp}x` : '')
           + (cfg.ambient === false ? ' · 无环境音' : ' · 环境音');
       } catch { chip.hidden = true; }
@@ -4167,9 +4210,9 @@ function renderStoryboard() {
         ${shot.hidden ? '<span class="badge-hidden">已隐藏·不入片</span>' : ''}
         <span class="shot-duration">⏱ ${shot.duration}s</span>
       </div>
-      <div class="shot-title">${shot.title}</div>
+      <div class="shot-title">${escapeHtml(shot.title)}</div>
       <div class="shot-char">
-        <span class="char-dot"></span>${shot.char}
+        <span class="char-dot"></span>${escapeHtml(shot.char)}
         ${isSample ? '<span class="badge badge-sample">示例内容</span>' : ''}
       </div>
       ${(() => {
@@ -4319,6 +4362,7 @@ function renderStoryboard() {
             shot.res = item.dataset.res;
             shot.cost = calcCost(shot.provider, shot.res, shot.duration);
           }, '切换分辨率');
+          _markPlatformResManual(getActiveProject());
         } else if (item.dataset.gen) {
           closeAllDropdowns();
           if (card.classList.contains('generating')) {
@@ -4354,8 +4398,11 @@ function renderStoryboard() {
       const [moved] = shots.splice(from, 1);
       shots.splice(to, 0, moved);
       shots.forEach((s, i) => s.num = i + 1);
+      // 重排后起止秒必须重算并落库，否则刷新后顺序与时间轴还是旧的
+      computeShotTimes(getActiveProject());
       renderStoryboard();
       renderTimeline();
+      _debounceAutosave();
       showToast('镜头顺序已更新 ✨');
     });
 
@@ -5065,19 +5112,19 @@ const PROV_LABEL = { comfyui:'本地 ComfyUI（免费）', jimeng:'即梦 Jimeng
 async function generateVideo(shotId, cardEl) {
   const project = getActiveProject();
   const shot = project && project.shots.find(s => s.id === shotId);
-  if (!shot) return;
+  if (!shot) return false;
   // 判重放在这里而不是只放下拉入口：批量生成（videoAllBtn）直调本函数，
   // 只靠外层拦会漏 —— generating 态再提交就是重复任务
   const genCard = cardEl || document.querySelector(`.shot-card[data-shot-id="${shotId}"]`);
   if (genCard && genCard.classList.contains('generating')) {
     showToast('⏳ 这个镜头正在生成画面，等它完成再提交', 'warn');
-    return;
+    return false;
   }
   // 首帧闸门：有生成首帧或绑了带参考图的角色，必须先审过首帧才允许出片
   if (ffNeedsReview(shot) && ffStatusOf(shot) !== 'approved') {
     showToast('🖼️ 先审首帧：通过后才允许生成画面', 'warn');
     openFFModal(shot.id);
-    return;
+    return false;
   }
   const preview = (genCard || document.body).querySelector('.shot-preview');
 
@@ -5094,7 +5141,7 @@ async function generateVideo(shotId, cardEl) {
     // 不写 mock、不动预览：没 Key 就是没 Key，不能给人看假成功。
     // 也别再把「LongCat 写不了视频」扯进来——这里是视频 provider，不是 LLM。
     showToast(`⚠️ ${PROV_LABEL[shot.provider] || shot.provider} ${why}。视频不会用 Mock 冒充成功：可把该镜头切成「本地 ComfyUI · 免费」直接生成画面，或在右侧密钥管理配置真实 Key`, 'warn');
-    return;
+    return false;
   }
 
   // 历史数据里存过 "wan"（旧前端 key），后端注册名是 wanx，别让它 500
@@ -5160,14 +5207,14 @@ async function generateVideo(shotId, cardEl) {
       try { const j = await resp.json(); msg = j.error || j.detail || j.message || msg; } catch {}
       showToast('❌ ' + msg, 'error');
       genCard.classList.remove('generating');
-      return;
+      return false;
     }
     const j = await resp.json();
     jobId = j.job_id;
   } catch (err) {
     showToast('❌ 发起失败: ' + err.message, 'error');
     genCard.classList.remove('generating');
-    return;
+    return false;
   }
 
   // 3. 轮询（本地出片慢：30 分钟；云端 200s）
@@ -5184,7 +5231,7 @@ async function generateVideo(shotId, cardEl) {
       } else if (poll.status === 'failed') {
         showToast('❌ 生成失败: ' + (poll.error || '未知原因'), 'error');
         genCard.classList.remove('generating');
-        return;
+        return false;
       }
       preview.querySelector('.shot-preview') || (preview.innerHTML = `<div class="spinner"></div><div style="margin-top:6px;font-size: var(--font-xs)">轮询中 #${poll.poll_count||0} · ${poll.status}</div>`);
     } catch { /* 网络抖动就多等一次 */ }
@@ -5206,9 +5253,10 @@ async function generateVideo(shotId, cardEl) {
   } else {
     showToast(`⏱️ 生成超时（>${isLocal ? '30 分钟' : '200s'}），可稍后重试`, 'warn');
     genCard.classList.remove('generating');
-    return;
+    return false;
   }
   renderStoryboard();
+  return true;
 }
 
 // -------------------------- Export (Real ffmpeg, Async) ---------------------------
@@ -5958,17 +6006,18 @@ document.body.addEventListener('pointerup', () => {
 });
 
 // -------------------------- Inspector editor bindings ---------------------------
+// 检查器里的编辑必须落库：只改内存的话刷新就回到旧值
 $('#shotPrompt').addEventListener('input', (e) => {
-  const s = getActiveShot(); if (s) s.prompt = e.target.value;
+  const s = getActiveShot(); if (s) { s.prompt = e.target.value; _debounceAutosave(); }
 });
 $('#shotVoice').addEventListener('change', (e) => {
-  const s = getActiveShot(); if (s) s.voice = e.target.value;
+  const s = getActiveShot(); if (s) { s.voice = e.target.value; _debounceAutosave(); }
 });
 $$('.emotion-tag').forEach(t => {
   t.addEventListener('click', () => {
     $$('.emotion-tag').forEach(x => x.classList.remove('active'));
     t.classList.add('active');
-    const s = getActiveShot(); if (s) s.emotion = t.textContent;
+    const s = getActiveShot(); if (s) { s.emotion = t.textContent; _debounceAutosave(); }
   });
 });
 
@@ -6353,14 +6402,24 @@ $('#videoAllBtn').addEventListener('click', async () => {
     return;
   }
   showToast(`🎬 批量生成画面 · ${shots.length} 镜头排队中（仅本地 ComfyUI 立即可用；云端需真实 Key）`, 'info');
-  const ordered = [...shots].sort((a, b) => (a.priority || 999) - (b.priority || 999));
+  // priority 0 是合法值（落库默认 0），不能用 || 当成缺省
+  const _prio = s => Number.isFinite(Number(s.priority)) ? Number(s.priority) : 1;
+  const ordered = [...shots].sort((a, b) => _prio(a) - _prio(b));
+  const failed = [];
+  let doneN = 0;
   for (let i = 0; i < ordered.length; i++) {
     await new Promise(r => setTimeout(r, 400));
     // 分镜卡 DOM 里找对应 shot 触发视觉更新
     const cardEl = document.querySelector(`.shot-card[data-shot-id="${ordered[i].id}"]`);
-    await generateVideo(ordered[i].id, cardEl || document.body);
+    const ok = await generateVideo(ordered[i].id, cardEl || document.body);
+    if (ok) doneN++; else failed.push(ordered[i].num || (i + 1));
   }
-  showToast('✅ 批量生成画面完成', 'success');
+  // 不能一律报成功：失败或未完成的镜号必须点出来，否则用户以为全好了
+  if (failed.length) {
+    showToast(`⚠️ 批量生成结束：成功 ${doneN}/${ordered.length}，失败或未完成第 ${failed.join('、')} 镜`, 'warn');
+  } else {
+    showToast(`✅ 批量生成画面完成（${ordered.length} 镜）`, 'success');
+  }
 });
 // G3-1: exportAllBtn —— 同 exportProject，传整个项目
 $('#exportAllBtn').addEventListener('click', () => exportProject());
@@ -7733,7 +7792,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const p = getActiveProject();
     if (!p) { showToast('⚠️ 先选一个项目', 'warn'); return; }
     try {
-      const r = await fetch(`${BT}/api/bee/captions/${p.id}?fmt=srt`);
+      // A/B 两版镜头在同一张表里：必须只导当前版，否则同一时间码会叠两句
+      const ver = encodeURIComponent(p.version || 'A');
+      const r = await fetch(`${BT}/api/bee/captions/${p.id}?fmt=srt&version=${ver}`);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const blob = await r.blob();
       const a = document.createElement('a');

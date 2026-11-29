@@ -1406,30 +1406,47 @@ group('dashboard 门禁口径');
 }
 
 /* ========== 组 10.5：需求回归契约（把 03-review 的「可机检」落到真检查） ========== */
-// REQ-20261129-02 收口时补的永久护栏：参考图上传路径安全、场景删除影响面、
-// 造型跨镜连续性、云端多图透传。任何一项回退都直接阻断。
+// 收口时补的永久护栏：
+// - REQ-20261129-02：参考图上传路径安全、场景删除影响面、造型跨镜连续性、云端多图透传
+// - REQ-20261129-01：清单/首帧/自检/字幕、角色库 P2、G-06/G-08/G-10 标注
+// 任何一项回退都直接阻断。
 group('需求回归契约');
 {
-  const name = 'REQ-20261129-02 回归契约';
-  const tests = [
-    'tests/test_role_ref_upload.py::test_look_upload_with_asset_id_still_validates_role_id',
-    'tests/test_scene_assets_contract.py',
-    'tests/test_props_contract.py',
-    'tests/test_generation_assets_audio_contract.py',
-    'tests/test_ui_shell_contract.py',
+  const checks = [
+    {
+      name: 'REQ-20261129-02 回归契约',
+      tests: [
+        'tests/test_role_ref_upload.py::test_look_upload_with_asset_id_still_validates_role_id',
+        'tests/test_scene_assets_contract.py',
+        'tests/test_props_contract.py',
+        'tests/test_generation_assets_audio_contract.py',
+        'tests/test_ui_shell_contract.py',
+      ],
+    },
+    {
+      name: 'REQ-20261129-01 回归契约',
+      tests: [
+        'tests/test_shot_sheet_contract.py',
+        'tests/test_role_library_contract.py',
+        'tests/test_script_list_perf.py',
+        'tests/test_ui_contract.py',
+      ],
+    },
   ];
-  const missing = ROOT ? tests.filter(t => !fs.existsSync(path.join(ROOT, t.split('::')[0]))) : tests;
-  if (!ROOT || missing.length) {
-    info(name, '测试文件缺失，跳过：' + missing.join('、'));
-  } else {
-    const venvPy = path.join(ROOT, '.venv', 'Scripts', 'python.exe');
-    const py = fs.existsSync(venvPy) ? venvPy : 'python';
-    const r = spawnSync(py, ['-m', 'pytest', '-q', ...tests], {
+  const venvPy = ROOT ? path.join(ROOT, '.venv', 'Scripts', 'python.exe') : '';
+  const py = venvPy && fs.existsSync(venvPy) ? venvPy : 'python';
+  for (const c of checks) {
+    const missing = ROOT ? c.tests.filter(t => !fs.existsSync(path.join(ROOT, t.split('::')[0]))) : c.tests;
+    if (!ROOT || missing.length) {
+      info(c.name, '测试文件缺失，跳过：' + missing.join('、'));
+      continue;
+    }
+    const r = spawnSync(py, ['-m', 'pytest', '-q', ...c.tests], {
       cwd: ROOT, encoding: 'utf8', timeout: 120000,
     });
     const tail = ((r.stdout || '') + (r.stderr || '')).trim().split(/\r?\n/).slice(-2).join(' ').trim();
-    if (r.status === 0) ok(name, tail || '契约测试通过');
-    else block(name, tail || 'pytest 未通过');
+    if (r.status === 0) ok(c.name, tail || '契约测试通过');
+    else block(c.name, tail || 'pytest 未通过');
   }
 }
 

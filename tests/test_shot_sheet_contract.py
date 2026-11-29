@@ -102,9 +102,9 @@ def test_multi_role_voice_sync_and_priority_exist() -> None:
     assert "useRoleVoice" in SRC
     # 音画同步：配音实际时长 vs 镜头时长
     assert 'id="avSyncHint"' in SRC and "function renderAvSync(" in SRC
-    # 出片优先级：批量出片按 priority 升序
+    # 出片优先级：批量出片按 priority 升序（0 是合法值，不能被 || 当缺省）
     assert 'id="shotPriority"' in SRC
-    assert "(a.priority || 999) - (b.priority || 999)" in SRC
+    assert "const _prio = s => Number.isFinite(Number(s.priority)) ? Number(s.priority) : 1" in SRC
 
 
 def test_publish_metrics_endpoints_exist() -> None:
@@ -208,6 +208,60 @@ def test_lock_sentence_and_unified_negative_exist() -> None:
     # 后端负面词透传到本地工作流
     assert 'str(body.get("negative", "") or "")' in router
     assert "req.negative or _NEGATIVE" in comfy
+
+
+def test_review_fixes_are_landed() -> None:
+    """G3 审查修复：拖拽重排落库、检查器编辑落库、批量出片失败汇总、标题转义。"""
+    # RV-03：drop 重排后必须重算起止并 autosave，否则刷新丢顺序/时间轴陈旧
+    drop = SRC[SRC.index("card.addEventListener('drop'"):]
+    drop = drop[:drop.index("wall.appendChild(card)")]
+    assert "computeShotTimes(getActiveProject())" in drop
+    assert "_debounceAutosave()" in drop
+    # RV-04：检查器里 prompt / 音色 / 情绪三类编辑都要触发保存
+    insp = SRC[SRC.index("// 检查器里的编辑必须落库"):]
+    insp = insp[:insp.index("// -------------------------- Toolbar buttons")]
+    assert insp.count("_debounceAutosave()") >= 3
+    # RV-05：批量出片要收集成功/失败，不能一律报「完成」
+    assert "const ok = await generateVideo(" in SRC
+    assert "失败或未完成第" in SRC
+    # RV-06：镜头标题与角色名必须转义，不能直插 innerHTML
+    assert '<div class="shot-title">${escapeHtml(shot.title)}</div>' in SRC
+    assert '<span class="char-dot"></span>${escapeHtml(shot.char)}' in SRC
+
+
+def test_caption_export_is_version_scoped() -> None:
+    """RV-02：A/B 两版同表，字幕导出必须按当前版过滤。"""
+    root = HTML.resolve().parents[1]
+    router = (root / "api" / "router.py").read_text(encoding="utf-8")
+    assert 'qs.get("version"' in router
+    assert 'version=ver' in router
+    assert 'def _captions_text(shots: list, fmt: str = "srt", version: str = "") -> str:' in router
+    assert "version=${ver}" in SRC
+
+
+def test_export_signature_matches_router() -> None:
+    """RV-01：router 透传的导出参数必须在 compose 签名里真实存在。"""
+    import inspect
+    from video_pipeline import ffmpeg_export
+    sig = inspect.signature(ffmpeg_export.compose)
+    for p in ("resolution", "fps", "fade", "voice_speed", "ambient"):
+        assert p in sig.parameters, f"compose 缺少导出参数：{p}"
+    root = HTML.resolve().parents[1]
+    router = (root / "api" / "router.py").read_text(encoding="utf-8")
+    assert "fps=export_fps" in router and "voice_speed=export_speed" in router
+    assert "ambient=export_ambient" in router
+
+
+def test_emotion_color_and_res_downgrade_are_visible() -> None:
+    """RV-07 心色可录入；RV-08 本地降级与手改标记都要如实显示。"""
+    assert "const EMOTION_COLORS = ['中性', '暖', '冷', '压抑', '明快'];" in SRC
+    assert 'data-action="ecolor"' in SRC
+    assert "shot.emotion_color = sel.value" in SRC
+    # 芯片按实际出片画幅显示，不照抄预设；手改后清「没改过」的假象
+    assert "（本地降级）" in SRC
+    assert "分辨率已手改" in SRC
+    assert "function _markPlatformResManual(" in SRC
+    assert "_markPlatformResManual(getActiveProject())" in SRC
 
 
 def test_production_pipeline_and_upload_entry_exist() -> None:

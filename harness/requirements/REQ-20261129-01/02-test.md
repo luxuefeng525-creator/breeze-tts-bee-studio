@@ -517,6 +517,9 @@ mp4=39569 bytes · zip 存在
 | 本需求契约与回归 | `pytest tests/test_shot_sheet_contract.py tests/test_role_library_contract.py tests/test_role_ref_upload.py tests/test_ui_contract.py -q` | 36 passed |
 | 内联 JS 语法 | `node vm.Script` 检查 `web/bee-studio.html` | 退出码 0 |
 
+> 注（RV-10）：`test_ui_contract.py` 校验的是面板前端 `index.html/app.js`，不是 bee-studio；
+> 它继续作为面板守卫留在回归契约里，但不再当作 bee-studio 的证据。bee-studio 侧证据见 §22。
+
 ### 18.2 边界
 
 - 搜索覆盖：角色名、简介、原型标签、音色名；无匹配显示「没有匹配…」空态。
@@ -524,6 +527,31 @@ mp4=39569 bytes · zip 存在
 - 批量删除前 confirm 会显示角色数与本片引用镜头数；确认后逐个 DELETE。
 - 测试角色创建后已删除，`roles.json` 回到 65 个，无残留。
 - 未验证：给新建角色真实上传定妆图（沿用既有上传链路，本轮未测）。
+
+## 22. G3 审查修复回归（2026-11-29）
+
+> 对应 `03-review.md` 的 RV-01 ~ RV-10。审查结论原为「需修改」，本节记录修复后的证据。
+
+| 编号 | 修复 | 证据 |
+|---|---|---|
+| RV-01 | `ffmpeg_export.compose` 已含 `resolution/fps/fade/voice_speed/ambient`，与 router 透传一致 | `test_export_signature_matches_router` PASS；随本轮修复进入 HEAD |
+| RV-02 | `_captions_text(..., version=)` 按 A/B 过滤；前端字幕导出带当前版 | `test_caption_export_filters_by_version`、`test_caption_export_is_version_scoped` PASS |
+| RV-03 | 拖拽重排后 `computeShotTimes` + `_debounceAutosave` | `test_review_fixes_are_landed` 校验 drop 分支 |
+| RV-04 | 检查器 prompt / 音色 / 情绪编辑都触发防抖保存 | 同上（三处 `_debounceAutosave()`） |
+| RV-05 | 批量出片收集成功/失败镜号并汇总；`generateVideo` 返回布尔 | 同上（`失败或未完成第…`） |
+| RV-06 | `shot.title` / `shot.char` 转义后才进 innerHTML | 同上（两处 `escapeHtml`） |
+| RV-07 | 清单心色列改为下拉（中性/暖/冷/压抑/明快），改动落库 | `test_emotion_color_and_res_downgrade_are_visible` PASS |
+| RV-08 | 芯片显示实际出片画幅（本地降级标注）；手改分辨率打「已手改」标记 | 同上 |
+| RV-09 | 批量排序用 `Number.isFinite` 兜底，0 不再被当作 999 | `test_multi_role_voice_sync_and_priority_exist` PASS |
+| RV-10 | `test_ui_contract.py` 明确为面板前端守卫，不再当作 bee-studio 证据（见 §21 注） | 本节证据分工 |
+
+修复后回归：
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 全量默认套件 | `.\.venv\Scripts\python.exe -m pytest -q` | **708 passed / 32 deselected** |
+| 本需求回归契约 | `pytest tests/test_shot_sheet_contract.py tests/test_role_library_contract.py tests/test_script_list_perf.py tests/test_ui_contract.py -q` | 34 passed |
+| 内联 JS 语法 | `node vm.Script` 检查 `web/bee-studio.html` | 退出码 0 |
 
 
 
