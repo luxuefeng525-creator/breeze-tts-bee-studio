@@ -840,3 +840,30 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 截图 | `visual/understandable-ui/pipeline-skip-assets-1440x900.png` |
 | 契约 | `pytest tests/test_shot_sheet_contract.py tests/test_project_delete.py -q` → 29 passed |
 | 全量回归 | `pytest -q` | 721 passed / 32 deselected（48.90s） |
+
+## 32. 顶栏分组：导出成片做主按钮（2026-11-29）
+
+用户原话：「先做顶栏分组，把导出成片设为主按钮」。
+
+改前：顶栏 8 个平级按钮（A/B、复制到 B 版、平台预设、怎么用、字幕、导出成片…），
+终点动作和「字幕 / 怎么用」同级，看不出该点哪。
+
+改后：
+
+1. 导出成片 → `tb-btn primary`（金色实心），放在空格之后第一个位置。
+2. 复制到 B 版 / 平台预设 / 字幕 / 怎么用 收进「更多 ▾」下拉（贴右边缘，不溢出）。
+3. A/B 版切换和平台预设徽章仍常驻（它们是状态，不是低频动作）。
+4. 下拉行为：点按钮开合、点条目自动收起并执行、点页面其它地方收起。
+
+真实验证（真实浏览器）：
+
+| 项 | 结果 |
+|---|---|
+| 主按钮 | `#exportAllBtn` className = `tb-btn primary`，位于「更多」左侧 |
+| 菜单开合 | 点击 → `open=true`、`aria-expanded=true`；点空白 → 收起 |
+| 条目可用 | 点「怎么用」→ 三步上手弹窗打开，菜单同时收起 |
+| 不溢出 | 1440 宽下菜单贴右边缘完整可见 |
+| 截图 | `visual/understandable-ui/toolbar-grouped-1440x900.png` |
+| 契约 | `pytest tests/test_shot_sheet_contract.py -q` → 27 passed（含主按钮/菜单归属断言） |
+| 三视口 | 768 / 375 `scrollWidth` | 无横向溢出（768/768、375/375） |
+| 全量回归 | `pytest -q` | 722 passed / 32 deselected（48.78s） |

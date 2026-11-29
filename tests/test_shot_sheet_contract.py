@@ -329,6 +329,20 @@ def test_inline_script_has_no_premature_closing_tag() -> None:
     assert close_tag.lower() not in inline.lower()
 
 
+def test_toolbar_has_primary_export_and_more_menu() -> None:
+    """顶栏不再 8 个平级按钮：导出成片是主按钮，低频操作收进「更多」。
+
+    2026-11-29 用户反馈界面看不出该点哪；终点动作必须比「字幕 / 怎么用」更显眼。
+    """
+    assert 'class="tb-btn primary" id="exportAllBtn"' in SRC
+    assert 'id="toolbarMoreBtn"' in SRC and 'id="toolbarMoreMenu"' in SRC
+    # 低频项必须真的在「更多」里，而不是留在顶栏
+    menu_at = SRC.index('id="toolbarMoreMenu"')
+    for el_id in ('copyVersionBtn', 'platformBtn', 'exportCaptionsBtn', 'howToBtn'):
+        assert SRC.index(f'id="{el_id}"') > menu_at, el_id
+    assert "function openPlatformModal" in SRC or "$('#platformBtn')?.addEventListener" in SRC
+
+
 def test_production_pipeline_and_upload_entry_exist() -> None:
     """制作流水线：六步 + 下一步 CTA；定妆图上传入口不能再藏起来。"""
     assert 'id="pipeNext"' in SRC

@@ -823,6 +823,8 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
 .dropdown-menu .dm-item:hover { background: var(--primary-soft); }
 .dropdown-menu .dm-item.active { color: var(--accent); font-weight: 600; }
 .dropdown-menu .dm-sep { height: 1px; background: var(--border); margin: var(--space-1) 0; }
+/* 顶栏「更多」：菜单贴右边缘，避免溢出视口 */
+.tb-more .dropdown-menu { left: auto; right: 0; min-width: 168px; }
 
 /* ============================================================
    RIGHT SIDEBAR — Inspector
@@ -1808,13 +1810,20 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
         <button class="seg-btn active" data-ver="A">A 版</button>
         <button class="seg-btn" data-ver="B">B 版</button>
       </div>
-      <button class="tb-btn ghost" id="copyVersionBtn" title="把当前版本复制到另一版">复制到 B 版</button>
-      <button class="tb-btn ghost" id="platformBtn">🎛 平台预设</button>
       <span class="badge" id="platformChip" hidden></span>
       <div class="toolbar-spacer"></div>
-      <button class="tb-btn ghost" id="howToBtn" title="三步上手">❓ 怎么用</button>
-      <button class="tb-btn ghost" id="exportCaptionsBtn" title="导出 SRT 字幕">⬇️ 字幕</button>
-      <button class="tb-btn ghost" id="exportAllBtn">⬇️ 导出成片</button>
+      <!-- 终点动作做成主按钮；低频操作收进「更多」，顶栏不再是 8 个平级按钮 -->
+      <button class="tb-btn primary" id="exportAllBtn" title="把已生成的镜头合成成片">⬇️ 导出成片</button>
+      <div class="dropdown-wrap tb-more">
+        <button class="tb-btn ghost" id="toolbarMoreBtn" title="更多操作" aria-haspopup="true" aria-expanded="false">更多 ▾</button>
+        <div class="dropdown-menu" id="toolbarMoreMenu">
+          <div class="dm-item" id="copyVersionBtn" title="把当前版本复制到另一版">复制到 B 版</div>
+          <div class="dm-item" id="platformBtn">🎛 平台预设</div>
+          <div class="dm-item" id="exportCaptionsBtn" title="导出 SRT 字幕">⬇️ 字幕</div>
+          <div class="dm-sep"></div>
+          <div class="dm-item" id="howToBtn" title="三步上手">❓ 怎么用</div>
+        </div>
+      </div>
     </div>
 
     <div class="pipeline-wrap">
@@ -8298,6 +8307,23 @@ document.addEventListener('DOMContentLoaded', () => {
         state.projQuery = '';
         renderProjects();
       }
+    });
+  }
+  // 顶栏「更多」菜单：低频操作收进来，导出成片单独做主按钮
+  const moreBtn = $('#toolbarMoreBtn'), moreMenu = $('#toolbarMoreMenu');
+  if (moreBtn && moreMenu) {
+    const closeMore = () => {
+      moreMenu.classList.remove('open');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    };
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = moreMenu.classList.toggle('open');
+      moreBtn.setAttribute('aria-expanded', String(open));
+    });
+    moreMenu.addEventListener('click', closeMore);
+    document.addEventListener('click', (e) => {
+      if (!moreMenu.contains(e.target) && !moreBtn.contains(e.target)) closeMore();
     });
   }
   setupInspectorMore();

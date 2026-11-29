@@ -61,6 +61,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 收口后再改：选中项目持久化 + 项目删除（含二次确认与残留清理）+ 左栏资产库折叠（见 02-test §29）
 - [x] 下一批界面收敛：项目搜索（>8 个项目出现）+ 右栏次要字段收进「更多设置」（见 02-test §30）
 - [x] 流水线：场景资产改为可跳过，不再卡在第 2 步（见 02-test §31）
+- [x] 顶栏分组：导出成片改主按钮，低频操作收进「更多 ▾」（见 02-test §32）
 
 ## 2. 阻塞
 
@@ -105,6 +106,8 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 全量回归（§30 后） | `pytest -q` | PASS（721 passed / 32 deselected / 51.17s） | 02-test §30 |
 | 流水线可跳过 | 真实浏览器（1 场 0 资产） | PASS（第 2 步 done，CTA 进入「定妆」，副文案「（可跳过）」） | `visual/understandable-ui/pipeline-skip-assets-1440x900.png` |
 | 全量回归（§31 后） | `pytest -q` | PASS（721 passed / 32 deselected / 48.90s） | 02-test §31 |
+| 顶栏分组 | 真实浏览器点击/空白/Esc 场景 | PASS（导出成片 primary；菜单开合、点条目执行、点空白收起；三视口无溢出） | `visual/understandable-ui/toolbar-grouped-1440x900.png` |
+| 全量回归（§32 后） | `pytest -q` | PASS（722 passed / 32 deselected / 48.78s） | 02-test §32 |
 
 ## 4. 门禁记录
 
