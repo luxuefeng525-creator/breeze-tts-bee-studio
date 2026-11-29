@@ -263,6 +263,20 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
   display:flex; gap: var(--space-2); align-items:center;
 }
 .project-card .pc-meta span { display:flex; align-items:center; gap: var(--space-1); }
+/* 项目搜索：项目多时才出现 */
+.projects-search { padding: 0 var(--space-2) var(--space-2); }
+.projects-search input { height: 28px; font-size: var(--font-xs); }
+/* 右栏「更多设置」：默认收起次要字段 */
+.insp-more { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.insp-more > summary {
+  cursor: pointer; list-style: none; padding: 8px var(--space-3);
+  font-size: var(--font-sm); font-weight: 600; color: var(--text-muted);
+}
+.insp-more > summary::-webkit-details-marker { display: none; }
+.insp-more > summary::before { content: "▸ "; }
+.insp-more[open] > summary::before { content: "▾ "; }
+.insp-more[open] > summary { border-bottom: 1px solid var(--border); }
+.insp-more > .editor-field { padding: 0 var(--space-3); }
 /* 资产库折叠条：默认收起，把左栏还给项目列表 */
 .assets-toggle {
   display: flex; align-items: center; gap: var(--space-2);
@@ -1740,6 +1754,10 @@ html, body { height: 100% !important; overflow: hidden !important; margin: 0; }
       <button class="np-btn" id="newProjectBtn" title="新建项目" aria-label="新建项目">＋</button>
     </div>
 
+    <!-- 项目多了（>8）才出现：33 个项目靠滚动找人太慢 -->
+    <div class="projects-search" id="projectsSearchWrap" hidden>
+      <input id="projectsSearch" type="search" placeholder="搜索项目名称…" autocomplete="off" />
+    </div>
     <div class="projects-list" id="projectsList"></div>
 
     <!-- 资产库默认收起：33 个项目时，四个空资产组会把项目列表挤到只剩两行 -->
@@ -3629,12 +3647,23 @@ async function deleteProject(pid) {
 function renderProjects() {
   const list = $('#projectsList');
   list.innerHTML = '';
+  const searchWrap = $('#projectsSearchWrap');
+  if (searchWrap) searchWrap.hidden = state.projects.length <= 8;
   if (!state.projects.length) {
     list.innerHTML = `<div class="pc-loading">${state.projectsLoaded ? '还没有项目 · 点右上角 ＋ 新建' : '加载项目中…'}</div>`;
     $('#projectsCount').textContent = '0';
     return;
   }
-  state.projects.forEach(p => {
+  const q = String(state.projQuery || '').trim().toLowerCase();
+  const shown = q
+    ? state.projects.filter(p => String(p.name || '').toLowerCase().includes(q))
+    : state.projects;
+  if (!shown.length) {
+    list.innerHTML = `<div class="pc-loading">没有匹配「${escapeHtml(state.projQuery)}」的项目</div>`;
+    $('#projectsCount').textContent = `0/${state.projects.length}`;
+    return;
+  }
+  shown.forEach(p => {
     const el = document.createElement('div');
     el.className = 'project-card' + (p.id === state.activeProjectId ? ' active' : '');
     el.dataset.id = p.id;
@@ -3658,7 +3687,7 @@ function renderProjects() {
     });
     list.appendChild(el);
   });
-  $('#projectsCount').textContent = state.projects.length;
+  $('#projectsCount').textContent = q ? `${shown.length}/${state.projects.length}` : state.projects.length;
 }
 
 function switchProject(id) {
@@ -3815,6 +3844,26 @@ async function loadProjectAssets(project) {
     renderContinuity(getActiveShot());
   }
   syncAssetsPane();
+}
+
+// 右栏收敛：次要字段收进「更多设置」，默认只留 Prompt / 角色 / 配音 / 大字 / 首帧 / 自检
+function setupInspectorMore() {
+  const pane = document.querySelector('.insp-pane[data-pane="shot"]');
+  if (!pane || pane.querySelector('#inspMore')) return;
+  const section = pane.querySelector('section');
+  if (!section) return;
+  const ids = ['shotExtraSlots', 'shotPropSlots', 'continuityBody', 'avSyncHint', 'shotPriority', 'emotionTags'];
+  const fields = ids
+    .map(id => document.getElementById(id)?.closest('.editor-field'))
+    .filter(Boolean);
+  if (!fields.length) return;
+  const details = document.createElement('details');
+  details.id = 'inspMore';
+  details.className = 'insp-more';
+  details.innerHTML = '<summary>更多设置 <span class="hint">群演 · 道具 · 连续性 · 音画 · 优先级 · 情绪</span></summary>';
+  // 移动现有字段而不是复制：render 函数按 id 更新，节点跟着走不会断
+  fields.forEach(f => details.appendChild(f));
+  section.appendChild(details);
 }
 
 // 资产库：有内容自动展开，全空保持收起（把左栏高度让给项目列表）
@@ -8231,6 +8280,22 @@ document.addEventListener('DOMContentLoaded', () => {
   modal?.addEventListener('click', (e) => { if (e.target === modal) close(); });
   if (!localStorage.getItem('bee-howto-seen')) setTimeout(() => modal?.classList.add('open'), 900);
   // 刷新后把还在跑的后台任务接回它自己的镜头卡（进度条在图片里）
+  // 项目搜索：33 个项目靠滚太慢；Esc 清空
+  const projSearch = $('#projectsSearch');
+  if (projSearch) {
+    projSearch.addEventListener('input', () => {
+      state.projQuery = projSearch.value;
+      renderProjects();
+    });
+    projSearch.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        projSearch.value = '';
+        state.projQuery = '';
+        renderProjects();
+      }
+    });
+  }
+  setupInspectorMore();
   // 资产库折叠：用户点过一次就尊重用户，不再自动展开
   const assetsBtn = $('#assetsToggle');
   if (assetsBtn) {

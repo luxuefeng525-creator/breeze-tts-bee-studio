@@ -98,3 +98,8 @@ def test_frontend_has_project_delete_and_active_persistence():
     assert 'id="assetsToggle"' in src and 'id="assetsPane"' in src
     assert "function syncAssetsPane(" in src
     assert "#assetsPane.collapsed" in src
+    # 项目搜索与右栏收敛
+    assert 'id="projectsSearch"' in src and 'id="projectsSearchWrap"' in src
+    assert "state.projQuery" in src
+    assert "function setupInspectorMore(" in src
+    assert "id = 'inspMore'" in src or "details.id = 'inspMore'" in src

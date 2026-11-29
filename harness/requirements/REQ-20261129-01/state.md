@@ -59,6 +59,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 收口后再改：删除顶部状态条，进度只长在镜头卡图片区；刷新后按 job.project_id/shot_id 接回原卡（见 02-test §28）
 - [x] 连带修复：轮询预算到期先查 ComfyUI 队列，还在跑就续等，不再误判 failed；两条被误判的任务已救回（见 02-test §28.1）
 - [x] 收口后再改：选中项目持久化 + 项目删除（含二次确认与残留清理）+ 左栏资产库折叠（见 02-test §29）
+- [x] 下一批界面收敛：项目搜索（>8 个项目出现）+ 右栏次要字段收进「更多设置」（见 02-test §30）
 
 ## 2. 阻塞
 
@@ -98,6 +99,9 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 | 选中项目持久化 | 设当前项目后刷新 | PASS（仍是原项目，不跳回最新） | 02-test §29 |
 | 左栏资产库折叠 | 真实浏览器统计可见项目卡 | PASS（2 张 → 6 张） | `visual/understandable-ui/left-sidebar-collapsed-assets-1440x900.png` |
 | 全量回归（§29 后） | `pytest -q` | PASS（721 passed / 32 deselected / 161.28s） | 02-test §29 |
+| 项目搜索 | 输入「便利店」/ Esc | PASS（2/33 → 33） | 02-test §30 |
+| 右栏收敛 | 真实浏览器 DOM | PASS（6 个次要字段收进 `#inspMore`，默认收起，字段功能正常） | `visual/understandable-ui/right-panel-collapsed-1440x900.png` |
+| 全量回归（§30 后） | `pytest -q` | PASS（721 passed / 32 deselected / 51.17s） | 02-test §30 |
 
 ## 4. 门禁记录
 

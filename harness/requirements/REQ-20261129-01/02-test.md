@@ -800,3 +800,23 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 截图 | 真实浏览器 | `visual/understandable-ui/left-sidebar-collapsed-assets-1440x900.png`、`project-delete-hover-1440x900.png` |
 | 契约/接口测试 | `pytest tests/test_project_delete.py -q` | 3 passed（删除行、404、前端契约） |
 | 全量回归 | `pytest -q` | 721 passed / 32 deselected（161.28s） |
+
+## 30. 项目搜索 + 右栏收敛（2026-11-29，用户选定「下一批」）
+
+1. 项目搜索：项目数 > 8 时在「我的项目」下方出现搜索框，按名称过滤，计数显示「命中/总数」，
+   Esc 清空。实测输入「便利店」→ `2/33`，Esc 后恢复 33。
+2. 右栏收敛：把群演组、道具、连续性、音画时长、生成优先级、情绪标签 6 个次要字段
+   移进「更多设置」`<details>`，默认收起；默认视图只留 Prompt / 主角色 / 音色 / 画面大字 / 首帧 / 自检。
+   采用「移动现有节点」而不是复制，`renderShotExtras/renderShotProps` 等按 id 更新，行为不变
+   （实测 6 个字段仍在，群演/道具空态文案、优先级值、情绪标签 6 个都正常）。
+
+真实验证：
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 搜索框出现条件 | 33 个项目 | 显示；输入「便利店」→ `2/33`；Esc → 33 |
+| 右栏默认 | 真实浏览器 | 6 个次要字段在折叠项内，`#inspMore.open === false` |
+| 字段未丢 | DOM 检查 | `#shotExtraSlots`「还没有群演组」、`#shotPropSlots`「还没有道具」、优先级 1、情绪 6 个 |
+| 截图 | 真实浏览器 | `visual/understandable-ui/right-panel-collapsed-1440x900.png`、`inspector-more-open-1440x900.png` |
+| 契约 | `pytest tests/test_project_delete.py -q` | 3 passed（含搜索/折叠断言） |
+| 全量回归 | `pytest -q` | 721 passed / 32 deselected（51.17s） |
