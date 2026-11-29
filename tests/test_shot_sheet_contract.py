@@ -402,3 +402,21 @@ def test_production_pipeline_and_upload_entry_exist() -> None:
     assert "function scrollInspectorTo(" in SRC
     assert "scrollInspectorTo('#uploadRoleImgBtn')" in SRC
 
+
+def test_shot_card_puts_preview_before_prompt() -> None:
+    """镜头卡先画面后文字：预览区排在 prompt 之前，prompt 默认折两行。
+
+    2026-11-30 用户反馈：卡片从上到下是标题 → prompt 长文 → 预览，
+    画面被挤到最下面，一屏看不到两张卡。预览上移后先看到画面；
+    prompt 保留两行 clamp，点击仍展开成 textarea 编辑。
+    """
+    start = SRC.index("card.innerHTML = `")
+    end = SRC.index("const promptBox", start)
+    card = SRC[start:end]
+    assert 'class="shot-preview' in card and 'class="shot-prompt' in card
+    assert card.index('class="shot-preview') < card.index('class="shot-prompt'), \
+        "预览区必须排在 prompt 前面"
+    assert "-webkit-line-clamp: 2" in SRC
+    assert "点击编辑提示词" in SRC
+
+

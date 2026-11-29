@@ -4745,6 +4745,15 @@ function renderStoryboard() {
         return `<span class="ck-badge ${ok ? 'ok' : ''}">${ok ? '☑' : '☐'} 自检 ${done}/${ck.length}</span>`;
       })()}
 
+      <div class="shot-preview ${shot.videoUrl ? 'preview-ready' : ''}" data-state="${shot.videoUrl ? 'ready' : 'empty'}">
+        ${shot.videoUrl
+          ? `<video class="shot-video" src="${shot.videoUrl}" controls preload="metadata" playsinline></video>`
+          : (shot.provider === 'comfyui'
+            // 本地档默认就是它：不能再写「需配置 API Key」，那会把免费能力藏起来
+            ? `<div class="pv-empty"><div class="sc-emoji">🖥️</div><strong>尚未生成画面</strong><span>本地生成 · 免费 · 约 3–10 分钟，点「② 生成画面」开始</span></div>`
+            : `<div class="pv-empty"><div class="sc-emoji">🎬</div><strong>尚未生成画面</strong><span>${escapeHtml((PRICING[shot.provider] || {}).name || shot.provider)} 需先在设置里填 API Key</span></div>`)}
+      </div>
+
       <!-- G4-P1: prompt 显示 + inline 编辑（点击展开 textarea） -->
       <div class="shot-prompt" data-shot-id="${shot.id}">
         <div class="sp-text" data-role="prompt-display" title="点击编辑提示词">${escapeHtml(cleanPrompt || '点击添加画面描述…')}</div>
@@ -4762,15 +4771,6 @@ function renderStoryboard() {
           <button class="sr-clear" data-action="clear-ref" title="取消用这个角色当首帧">✕ 取消</button>
         </div>`;
       })()}
-
-      <div class="shot-preview ${shot.videoUrl ? 'preview-ready' : ''}" data-state="${shot.videoUrl ? 'ready' : 'empty'}">
-        ${shot.videoUrl
-          ? `<video class="shot-video" src="${shot.videoUrl}" controls preload="metadata" playsinline></video>`
-          : (shot.provider === 'comfyui'
-            // 本地档默认就是它：不能再写「需配置 API Key」，那会把免费能力藏起来
-            ? `<div class="pv-empty"><div class="sc-emoji">🖥️</div><strong>尚未生成画面</strong><span>本地生成 · 免费 · 约 3–10 分钟，点「② 生成画面」开始</span></div>`
-            : `<div class="pv-empty"><div class="sc-emoji">🎬</div><strong>尚未生成画面</strong><span>${escapeHtml((PRICING[shot.provider] || {}).name || shot.provider)} 需先在设置里填 API Key</span></div>`)}
-      </div>
 
       <div class="shot-actions">
         <div class="shot-actions-row">

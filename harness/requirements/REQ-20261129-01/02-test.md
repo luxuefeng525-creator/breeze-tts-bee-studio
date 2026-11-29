@@ -952,3 +952,21 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 自检 | `node harness/scripts/selfcheck.mjs` | 阻断 0 · 提示 19 |
 
 未验证：在采样中（sampling）打断是否留下半截产物 —— 本轮两次取消都发生在 loading 阶段。
+
+## 36. 镜头卡「画面优先 + prompt 折两行」（2026-11-30）
+
+用户原话：「继续按建议 1 优化镜头卡」，确认建议 1 = 预览优先 + prompt 折叠。
+
+1. 卡片模板顺序改为：SHOT 号 / 标题 / 角色 / 首帧与自检徽章 → 预览区 → prompt → 首帧缩略图 → 操作行。
+   原来 prompt 长文夹在标题和预览之间，画面被挤到卡片下半部，一屏看不到两张完整卡。
+2. prompt 默认两行：`-webkit-line-clamp: 2` 样式本来就在，本轮在真实浏览器确认生效；
+   点击仍展开成 textarea 编辑，失焦保存。
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 预览在 prompt 之前 | 真实浏览器测量 | `.shot-preview` bottom=722.3 < `.shot-prompt` top=738.3 |
+| prompt 两行 | 真实浏览器测量 | `clientHeight=36px` / `scrollHeight=144px`，clamp=2，可见 2 行 |
+| 点开编辑 | 真实点击 | 点 prompt 出现 textarea；点别处失焦收起 |
+| 截图 | 真实浏览器 | `visual/understandable-ui/shot-card-preview-first.png` |
+| 契约 | `pytest tests/test_shot_sheet_contract.py -q` | 31 passed（新增「preview 在 prompt 之前」） |
+| 全量回归 | `pytest -q` | 729 passed / 32 deselected（466.09s） |
