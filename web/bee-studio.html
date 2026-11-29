@@ -2797,7 +2797,7 @@ const JobResume = (() => {
       const card = cardOf(shot.id);
       if (poll.status === 'failed') {
         const pv = card && card.querySelector('.shot-preview');
-        const canceled = String(poll.error || '').includes('已取消');
+        const canceled = String(poll.error || '').includes('已取消') || !!shot._videoCanceled;
         if (pv) pv.innerHTML = canceled
           ? '<div class="gen-fail">已停止，点「生成画面」可重新开始</div>'
           : '<div class="gen-fail">生成失败，点镜头卡的 🎬 重试</div>';

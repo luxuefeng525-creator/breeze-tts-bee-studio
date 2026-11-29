@@ -922,3 +922,33 @@ VAE 解码已超过 10 分钟仍在跑，8GB 显存下属换页而非卡死；�
 | 截图 | 真实浏览器 | `visual/understandable-ui/generating-protection-1440x900.png` |
 | 契约/单测 | `pytest tests/test_comfyui_provider.py tests/test_shot_sheet_contract.py -q` | 58 passed |
 | 全量回归 | `pytest -q` | 727 passed / 32 deselected（49.73s） |
+
+## 35. 真实 ComfyUI 中断验证 + 取消文案竞态修复（2026-11-30）
+
+用户原话：「先帮我验证 ComfyUI 中断功能」。§34 只用单测和「不在队列」路径验证过，
+本轮在真实 8188 上跑真任务，验证 interrupt 本体。
+
+1. 实测（job `469b4cf7-c8e8-44af-9c5e-f16951e19397`）：
+   - 发起 480p / 1s 真任务，1 秒后 `/queue` 里 running 的 prompt 就是它，poll `phase=loading`；
+   - `POST /api/video/cancel/{job_id}` → `{"ok":true,"where":"running","note":""}`；
+   - 8 秒后 `/queue` 为 run=0 / pending=0 → interrupt 真生效。
+2. 发现并修复竞态：interrupt 后 ComfyUI 的 `/history` 会给出 `execution_error`，
+   正在飞的那一轮 poll 会把「已取消（用户手动停止）」覆盖成「ComfyUI 执行出错」，
+   刷新后界面就显示成「生成失败」。
+   - `_poll_video_job`：读到库里的 error 以「已取消」开头就直接停轮询，不再写库；
+   - `JobResume.follow`：`canceled` 判断补 `|| shot._videoCanceled`，接回路径同样显示「已停止」。
+3. 中断后可继续出片：紧接着再发一单（job `2fddc08d-508f-4693-bd54-3ab71add2cde`），
+   153 秒 `succeeded`，`/api/videos/2fddc08d-….mp4` —— interrupt 没有卡死 ComfyUI 执行器。
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 真实中断 | 真任务 + `/queue` 核对 | PASS（cancel `where=running`；8s 后队列清空） |
+| 取消文案 | `GET /api/video/poll/{job_id}` | PASS（`failed / 已取消（用户手动停止）`，未被 execution_error 覆盖） |
+| 中断后恢复 | 取消后立即再发一单 | PASS（2fddc08d 153s succeeded） |
+| 半截产物 | 取消后查输出目录近 10 分钟新文件 | PASS（0 个新文件） |
+| 新单测 | `test_canceled_job_keeps_cancel_reason` | PASS（poll 只调 1 次就停，error 保持「已取消」） |
+| 页面加载 | 真实浏览器 1440×900 | PASS（33 个项目、镜头卡、右栏正常；console 无报错） |
+| 全量回归 | `pytest -q` | 728 passed / 32 deselected（166.33s） |
+| 自检 | `node harness/scripts/selfcheck.mjs` | 阻断 0 · 提示 19 |
+
+未验证：在采样中（sampling）打断是否留下半截产物 —— 本轮两次取消都发生在 loading 阶段。

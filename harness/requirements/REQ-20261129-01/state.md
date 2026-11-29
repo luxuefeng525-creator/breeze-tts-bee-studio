@@ -64,6 +64,7 @@ hits: ["verify-and-stop", "finesse-brief", "ui-design"]
 - [x] 顶栏分组：导出成片改主按钮，低频操作收进「更多 ▾」（见 02-test §32）
 - [x] 镜头卡出片一行化 + 资产提示「没有可以不建」+ 导出落地页（见 02-test §33）
 - [x] 镜头卡重新生成保护：生成中按钮禁用 + 预览区「停止生成」（ComfyUI 删队列/interrupt，轮询退出）（见 02-test §34）
+- [x] 真实 ComfyUI 中断验证：interrupt 生效 + 修复「已取消」被 execution_error 覆盖 + 中断后仍能出片（见 02-test §35）
 
 ## 2. 阻塞
 

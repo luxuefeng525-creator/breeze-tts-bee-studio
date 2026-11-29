@@ -286,6 +286,43 @@ def test_canceled_job_makes_poller_exit(tmp_path, monkeypatch):
     assert "cancel-1" not in R._CANCELED
 
 
+def test_canceled_job_keeps_cancel_reason(tmp_path, monkeypatch):
+    """实际中断后 ComfyUI 会报 execution_error，轮询不能把「已取消」冲掉。
+
+    2026-11-30 实测：cancel 返回 where=running、队列已清空，但下一轮 poll
+    读到 /history 的 execution_error，写出「ComfyUI 执行出错」覆盖了取消文案，
+    界面刷新后就变成「生成失败」。
+    """
+    import api.router as R
+
+    monkeypatch.setattr(R, "_DB_PATH", tmp_path / "tasks.db")
+    monkeypatch.setattr(R, "_db_ready", False)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(R.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(R.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+
+    R._video_job_write({
+        "job_id": "cancel-2", "provider": "comfyui", "provider_label": "本地",
+        "status": "failed", "video_url": "", "actual_cost": 0.0,
+        "error": "已取消（用户手动停止）",
+        "prompt": "x", "resolution": "480p", "duration": 5.0, "poll_count": 0,
+    })
+
+    calls = {"poll": 0}
+
+    class FakeProv:
+        def poll(self, result, job_id):
+            calls["poll"] += 1
+            return GenResult(job_id=job_id, status="failed", error="ComfyUI 执行出错")
+
+    R._poll_video_job(FakeProv(), "cancel-2", GenResult(job_id="cancel-2"), 60)
+
+    job = R._video_job_read("cancel-2")
+    assert calls["poll"] == 1, "取消文案写入后应立刻停轮询"
+    assert job["status"] == "failed"
+    assert job["error"] == "已取消（用户手动停止）"
+
+
 def test_generate_rejects_remote_image_url(monkeypatch):
     """本地只吃 file: 路径；外链不下载、不静默忽略，明确报错。"""
     from api.providers import GenRequest, ProviderError

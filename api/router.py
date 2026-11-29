@@ -296,6 +296,11 @@ def _poll_video_job(prov, job_id: str, result, budget: float) -> None:
                 j = _video_job_read(job_id)
                 if not j:
                     return  # DB 里没了，不轮了
+                # 用户已取消：ComfyUI 被 interrupt 后 /history 会报 execution_error，
+                # 不拦这一下就会把「已取消」改成「ComfyUI 执行出错」，前端误报失败。
+                if str(j.get("error") or "").startswith("已取消"):
+                    _CANCELED.discard(job_id)
+                    return
                 j["status"] = r.status
                 j["video_url"] = r.video_url
                 j["actual_cost"] = r.actual_cost
